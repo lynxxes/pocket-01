@@ -1,10 +1,6 @@
 import React, { useRef, useState } from 'react';
-import {
-  CHASSIS_THEMES,
-  SCREEN_DISPLAY_TYPES,
-  SCREEN_PALETTES,
-} from '../engine/themes';
-import type { AudioSettings, ConsoleConfig, ScreenDisplayTypeId } from '../engine/types';
+import { UNIFIED_THEMES, getUnifiedTheme } from '../engine/themes';
+import type { AudioSettings, ConsoleConfig } from '../engine/types';
 
 interface SysOverlayProps {
   open: boolean;
@@ -44,6 +40,8 @@ export const SysOverlay: React.FC<SysOverlayProps> = ({
 
   if (!open) return null;
 
+  const activeTheme = getUnifiedTheme(config.themeId);
+
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -58,15 +56,15 @@ export const SysOverlay: React.FC<SysOverlayProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-end justify-center bg-black/65 p-2.5 backdrop-blur-[2px] sm:items-center"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/68 p-2.5 backdrop-blur-[3px] sm:items-center"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[86dvh] w-full max-w-[440px] flex-col overflow-hidden rounded-[20px] border border-white/14 bg-[#16181C]/96 text-[#E6E9EF] shadow-[0_24px_60px_rgba(0,0,0,0.85)]"
+        className="flex max-h-[86dvh] w-full max-w-[430px] flex-col overflow-hidden rounded-[18px] border border-white/14 bg-[#15171B]/96 text-[#E6E9EF] shadow-[0_24px_60px_rgba(0,0,0,0.88)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Bar */}
-        <div className="flex items-center justify-between border-b border-white/10 bg-[#111317] px-4 py-3">
+        <div className="flex items-center justify-between border-b border-white/10 bg-[#101216] px-4 py-3">
           <div>
             <div className="text-[9px] font-extrabold tracking-[0.22em] text-amber-400 uppercase">
               POCKET-01 // SYSTEM UTILITY
@@ -84,7 +82,7 @@ export const SysOverlay: React.FC<SysOverlayProps> = ({
               }}
               className="cursor-pointer rounded border border-amber-400/40 bg-amber-400/12 px-2.5 py-1 text-[9px] font-bold tracking-[0.12em] text-amber-300 uppercase hover:bg-amber-400/22"
             >
-              EJECT CART
+              ↻ REAR BAY
             </button>
             <button
               type="button"
@@ -97,7 +95,7 @@ export const SysOverlay: React.FC<SysOverlayProps> = ({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="grid grid-cols-3 border-b border-white/10 bg-[#131519] text-[10px] font-bold tracking-[0.16em] uppercase">
+        <div className="grid grid-cols-3 border-b border-white/10 bg-[#121418] text-[10px] font-bold tracking-[0.16em] uppercase">
           {(
             [
               ['hardware', 'HARDWARE'],
@@ -125,128 +123,98 @@ export const SysOverlay: React.FC<SysOverlayProps> = ({
         </div>
 
         {/* Tab Body */}
-        <div className="pocket-scroll flex-1 overflow-y-auto p-4">
+        <div className="pocket-scroll flex-1 overflow-y-auto p-3.5">
           {tab === 'hardware' && (
-            <div className="space-y-5">
-              {/* 5 Physical Screen Display Types */}
-              <section>
-                <div className="mb-2 flex items-center justify-between">
-                  <h3 className="text-[10px] font-extrabold tracking-[0.18em] text-white/70 uppercase">
-                    DISPLAY PANEL (5)
-                  </h3>
-                  <span className="text-[9px] text-amber-300/90 uppercase">
-                    {SCREEN_DISPLAY_TYPES.find((s) => s.id === config.screenTypeId)?.name}
-                  </span>
+            <div className="space-y-3">
+              {/* Active Theme Summary Banner */}
+              <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/4 px-3 py-2.5">
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className="h-6 w-6 shrink-0 rounded-md border border-white/25 shadow-inner"
+                    style={{ backgroundColor: activeTheme.swatch }}
+                  />
+                  <div>
+                    <div className="text-[10px] font-extrabold tracking-[0.14em] text-white uppercase">
+                      {activeTheme.name}
+                    </div>
+                    <div className="text-[8.5px] tracking-[0.08em] text-white/55 uppercase">
+                      {activeTheme.opticLabel}
+                    </div>
+                  </div>
                 </div>
-                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                  {SCREEN_DISPLAY_TYPES.map((st) => {
-                    const active = config.screenTypeId === st.id;
-                    return (
-                      <button
-                        key={st.id}
-                        type="button"
-                        onClick={() =>
-                          onUpdateConfig({ screenTypeId: st.id as ScreenDisplayTypeId })
-                        }
-                        className={`flex cursor-pointer flex-col rounded-lg border px-2.5 py-2 text-left transition-colors ${
-                          active
-                            ? 'border-amber-400 bg-amber-400/12 text-white'
-                            : 'border-white/10 bg-white/3 text-white/75 hover:border-white/25'
-                        }`}
-                      >
-                        <span className="text-[10px] font-bold tracking-[0.08em] uppercase">
-                          {st.name}
-                        </span>
-                        <span className="text-[8px] text-white/45">{st.shortDesc}</span>
-                      </button>
-                    );
-                  })}
+                <div className="flex h-3 w-16 overflow-hidden rounded border border-black/70">
+                  {activeTheme.colors.map((hex, i) => (
+                    <span key={i} className="flex-1" style={{ backgroundColor: hex }} />
+                  ))}
                 </div>
-              </section>
+              </div>
 
-              {/* 20 Matte / Textured Chassis Themes */}
-              <section>
-                <div className="mb-2 flex items-center justify-between">
-                  <h3 className="text-[10px] font-extrabold tracking-[0.18em] text-white/70 uppercase">
-                    CHASSIS SHELL (20)
-                  </h3>
-                  <span className="text-[9px] text-amber-300/90 uppercase">
-                    {CHASSIS_THEMES.find((c) => c.id === config.chassisId)?.name}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {CHASSIS_THEMES.map((theme, idx) => {
-                    const active = config.chassisId === theme.id;
-                    return (
-                      <button
-                        key={theme.id}
-                        type="button"
-                        onClick={() => onUpdateConfig({ chassisId: theme.id })}
-                        className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition-colors ${
-                          active
-                            ? 'border-amber-400 bg-amber-400/14 text-white'
-                            : 'border-white/10 bg-white/3 text-white/75 hover:border-white/25'
-                        }`}
-                      >
-                        <span
-                          className="h-4 w-4 shrink-0 rounded-full border border-white/25 shadow-inner"
-                          style={{ backgroundColor: theme.swatch }}
-                        />
-                        <span className="truncate text-[9px] font-bold tracking-[0.04em]">
-                          {String(idx + 1).padStart(2, '0')} {theme.name}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
+              {/* 20 Curated Unified Hardware Themes */}
+              <div className="flex items-center justify-between px-0.5">
+                <h3 className="text-[9.5px] font-extrabold tracking-[0.18em] text-white/65 uppercase">
+                  HARDWARE THEMES (20)
+                </h3>
+                <span className="text-[8px] tracking-[0.12em] text-white/40 uppercase">
+                  SHELL + OPTIC PAIRED
+                </span>
+              </div>
 
-              {/* 20 2-Bit Monochrome Screen Palettes */}
-              <section>
-                <div className="mb-2 flex items-center justify-between">
-                  <h3 className="text-[10px] font-extrabold tracking-[0.18em] text-white/70 uppercase">
-                    2-BIT SCREEN PALETTE (20)
-                  </h3>
-                  <span className="text-[9px] text-amber-300/90 uppercase">
-                    {SCREEN_PALETTES.find((p) => p.id === config.paletteId)?.name}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {SCREEN_PALETTES.map((pal, idx) => {
-                    const active = config.paletteId === pal.id;
-                    return (
-                      <button
-                        key={pal.id}
-                        type="button"
-                        onClick={() => onUpdateConfig({ paletteId: pal.id })}
-                        className={`flex cursor-pointer flex-col gap-1 rounded-lg border px-2 py-1.5 text-left transition-colors ${
-                          active
-                            ? 'border-amber-400 bg-amber-400/14 text-white'
-                            : 'border-white/10 bg-white/3 text-white/75 hover:border-white/25'
-                        }`}
-                      >
-                        <div className="flex h-2.5 w-full overflow-hidden rounded-[3px] border border-black/60">
-                          {pal.colors.map((hex, cIdx) => (
-                            <span
-                              key={cIdx}
-                              className="flex-1"
-                              style={{ backgroundColor: hex }}
-                            />
-                          ))}
+              <div className="grid grid-cols-2 gap-2">
+                {UNIFIED_THEMES.map((theme, idx) => {
+                  const active = config.themeId === theme.id;
+                  return (
+                    <button
+                      key={theme.id}
+                      type="button"
+                      onClick={() => onUpdateConfig({ themeId: theme.id })}
+                      className={`flex cursor-pointer flex-col gap-1.5 rounded-xl border p-2.5 text-left transition-all ${
+                        active
+                          ? 'border-amber-400 bg-amber-400/14 text-white shadow-[0_0_0_1px_rgba(251,191,36,0.25)]'
+                          : 'border-white/10 bg-white/3 text-white/80 hover:border-white/25'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className="h-4 w-4 shrink-0 rounded-[4px] border border-white/25 shadow-inner"
+                            style={{ backgroundColor: theme.swatch }}
+                          />
+                          <span className="truncate text-[9.5px] font-extrabold tracking-[0.05em]">
+                            {String(idx + 1).padStart(2, '0')} {theme.name}
+                          </span>
                         </div>
-                        <span className="truncate text-[9px] font-bold tracking-[0.04em]">
-                          {String(idx + 1).padStart(2, '0')} {pal.name}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full"
+                          style={{
+                            backgroundColor: theme.ledColor,
+                            boxShadow: active ? `0 0 6px ${theme.ledGlow}` : 'none',
+                          }}
+                        />
+                      </div>
+
+                      {/* Paired 2-Bit Screen Palette Strip */}
+                      <div className="flex h-2 w-full overflow-hidden rounded-[3px] border border-black/70">
+                        {theme.colors.map((hex, cIdx) => (
+                          <span
+                            key={cIdx}
+                            className="flex-1"
+                            style={{ backgroundColor: hex }}
+                          />
+                        ))}
+                      </div>
+
+                      <div className="truncate text-[7.5px] font-semibold tracking-[0.08em] text-white/50 uppercase">
+                        {theme.opticLabel}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 
           {tab === 'audio' && (
-            <div className="space-y-4">
+            <div className="space-y-3.5">
               <div className="rounded-xl border border-white/10 bg-white/4 p-3.5">
                 <div className="mb-2 flex items-center justify-between text-[10px] font-bold tracking-[0.14em] uppercase">
                   <span>MASTER VOLUME</span>
@@ -271,12 +239,12 @@ export const SysOverlay: React.FC<SysOverlayProps> = ({
                   [
                     'sfxEnabled',
                     'HARDWARE FOLEY & 8-BIT SFX',
-                    'Micro-switch clicks, cart latches & game tones',
+                    'Press/release mechanical switches, cart latches & game audio',
                   ],
                   [
                     'bgmEnabled',
                     'CHIPTUNE BACKGROUND MUSIC',
-                    'Toggleable 2-channel pulse + triangle music',
+                    'Toggleable 2-channel pulse + triangle soundtrack',
                   ],
                   [
                     'lcdHumEnabled',
@@ -316,7 +284,6 @@ export const SysOverlay: React.FC<SysOverlayProps> = ({
 
           {tab === 'saves' && (
             <div className="space-y-3.5">
-              {/* Storage Durability Card */}
               <div className="rounded-xl border border-white/10 bg-white/4 p-3.5 text-[10px]">
                 <div className="flex items-center justify-between">
                   <span className="font-bold tracking-[0.14em] text-white/60 uppercase">
@@ -350,7 +317,6 @@ export const SysOverlay: React.FC<SysOverlayProps> = ({
                 </div>
               </div>
 
-              {/* .sav File Export & Reload */}
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <button
                   type="button"
@@ -378,7 +344,6 @@ export const SysOverlay: React.FC<SysOverlayProps> = ({
                 />
               </div>
 
-              {/* Reset Active Cartridge Save */}
               <div className="rounded-xl border border-rose-500/25 bg-rose-500/8 p-3">
                 {!confirmReset ? (
                   <button

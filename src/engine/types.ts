@@ -81,9 +81,21 @@ export type ChassisTexture =
   | 'woodgrain'
   | 'carbon-weave';
 
-export interface ChassisTheme {
+export type ScreenDisplayTypeId =
+  | 'dot-matrix'
+  | 'matte-eink'
+  | 'pocket-oled'
+  | 'micro-crt'
+  | 'clean-tft';
+
+export interface UnifiedHardwareTheme {
   id: string;
   name: string;
+  opticLabel: string;
+  screenTypeId: ScreenDisplayTypeId;
+  paletteName: string;
+  colors: Palette2Bit;
+  isDarkEmissive?: boolean;
   bodyBg: string;
   bodyGradientTop: string;
   bodyGradientBottom: string;
@@ -109,26 +121,6 @@ export interface ChassisTheme {
   swatch: string;
 }
 
-export interface ScreenPalette {
-  id: string;
-  name: string;
-  colors: Palette2Bit;
-  isDarkEmissive?: boolean;
-}
-
-export type ScreenDisplayTypeId =
-  | 'dot-matrix'
-  | 'matte-eink'
-  | 'pocket-oled'
-  | 'micro-crt'
-  | 'clean-tft';
-
-export interface ScreenDisplayType {
-  id: ScreenDisplayTypeId;
-  name: string;
-  shortDesc: string;
-}
-
 export interface AudioSettings {
   masterVolume: number; // 0 to 1
   sfxEnabled: boolean;
@@ -137,9 +129,7 @@ export interface AudioSettings {
 }
 
 export interface ConsoleConfig {
-  chassisId: string;
-  paletteId: string;
-  screenTypeId: ScreenDisplayTypeId;
+  themeId: string;
   activeCartId: string | null;
   audio: AudioSettings;
 }

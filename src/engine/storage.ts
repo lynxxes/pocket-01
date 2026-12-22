@@ -1,16 +1,15 @@
+import { DEFAULT_THEME_ID, UNIFIED_THEMES } from './themes';
 import type { ConsoleConfig } from './types';
 
 const DB_NAME = 'pocket01_storage_v1';
 const DB_VERSION = 1;
 const STORE_KV = 'kv';
-const CONFIG_KEY = 'console_config';
+const CONFIG_KEY = 'console_config_v2';
 const CART_PREFIX = 'cart_save:';
 const LS_FALLBACK_PREFIX = 'pocket01_ls:';
 
 export const DEFAULT_CONSOLE_CONFIG: ConsoleConfig = {
-  chassisId: 'playdate-gold',
-  paletteId: 'dmg-classic',
-  screenTypeId: 'dot-matrix',
+  themeId: DEFAULT_THEME_ID,
   activeCartId: 'aa-001-relic-keeper',
   audio: {
     masterVolume: 0.72,
@@ -103,6 +102,31 @@ async function kvSet<T>(key: string, value: T): Promise<void> {
   }
 }
 
+function normalizeConfig(raw: Record<string, unknown> | null): ConsoleConfig {
+  if (!raw) {
+    return { ...DEFAULT_CONSOLE_CONFIG, audio: { ...DEFAULT_CONSOLE_CONFIG.audio } };
+  }
+  const candidateThemeId =
+    typeof raw.themeId === 'string' && UNIFIED_THEMES.some((t) => t.id === raw.themeId)
+      ? raw.themeId
+      : DEFAULT_THEME_ID;
+  const activeCartId =
+    raw.activeCartId === null || typeof raw.activeCartId === 'string'
+      ? (raw.activeCartId as string | null)
+      : DEFAULT_CONSOLE_CONFIG.activeCartId;
+  const rawAudio = (raw.audio && typeof raw.audio === 'object' ? raw.audio : {}) as Partial<
+    ConsoleConfig['audio']
+  >;
+  return {
+    themeId: candidateThemeId,
+    activeCartId,
+    audio: {
+      ...DEFAULT_CONSOLE_CONFIG.audio,
+      ...rawAudio,
+    },
+  };
+}
+
 export async function requestDurableStorage(): Promise<boolean> {
   try {
     if (navigator.storage && typeof navigator.storage.persist === 'function') {
@@ -117,16 +141,8 @@ export async function requestDurableStorage(): Promise<boolean> {
 }
 
 export async function loadConsoleConfig(): Promise<ConsoleConfig> {
-  const saved = await kvGet<Partial<ConsoleConfig>>(CONFIG_KEY);
-  if (!saved) return { ...DEFAULT_CONSOLE_CONFIG, audio: { ...DEFAULT_CONSOLE_CONFIG.audio } };
-  return {
-    ...DEFAULT_CONSOLE_CONFIG,
-    ...saved,
-    audio: {
-      ...DEFAULT_CONSOLE_CONFIG.audio,
-      ...(saved.audio ?? {}),
-    },
-  };
+  const saved = await kvGet<Record<string, unknown>>(CONFIG_KEY);
+  return normalizeConfig(saved);
 }
 
 export async function saveConsoleConfig(config: ConsoleConfig): Promise<void> {
@@ -196,14 +212,7 @@ export async function parseSavFile(
   }
 
   return {
-    config: {
-      ...DEFAULT_CONSOLE_CONFIG,
-      ...parsed.config,
-      audio: {
-        ...DEFAULT_CONSOLE_CONFIG.audio,
-        ...(parsed.config.audio ?? {}),
-      },
-    },
+    config: normalizeConfig(parsed.config as unknown as Record<string, unknown>),
     cartSaves: parsed.cartSaves ?? {},
   };
 }

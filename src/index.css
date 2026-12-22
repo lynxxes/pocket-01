@@ -13,16 +13,33 @@
     -webkit-tap-highlight-color: transparent;
     -webkit-user-select: none;
     user-select: none;
+    -webkit-touch-callout: none;
     font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+  }
+
+  *,
+  *::before,
+  *::after {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  input,
+  textarea {
+    -webkit-user-select: auto;
+    user-select: auto;
+    -webkit-touch-callout: default;
   }
 }
 
-/* --- Photorealistic Injection-Molded Matte ABS & Chassis Textures --- */
+/* --- Fine Bead-Blasted Matte ABS & Chassis Materiality --- */
 
 .chassis-texture-matte-grain {
   background-image:
-    url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.22'/%3E%3C/svg%3E");
-  background-size: 168px 168px;
+    url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.94' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.2'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
   mix-blend-mode: overlay;
 }
 
@@ -71,10 +88,22 @@
   background-size: 18px 18px;
 }
 
-/* --- Weighted 3D Hardware Flip Stage (perspective 1200px + mid-turn scale dip, preserve-3d safe) --- */
+/* --- iOS-Safe Hardware Flip Stage: FLAT at rest, preserve-3d ONLY during active flip --- */
 
-.pocket-flip-stage {
+.pocket-flip-stage-active {
   perspective: 1200px;
+}
+
+.pocket-flip-card-flat {
+  transform-style: flat;
+  -webkit-transform-style: flat;
+  transform: none;
+}
+
+.pocket-flip-card-3d {
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+  will-change: transform;
 }
 
 @keyframes pocketFlipToBack {
@@ -82,10 +111,10 @@
     transform: rotateY(0deg) scale(1);
   }
   46% {
-    transform: rotateY(84deg) scale(0.91);
+    transform: rotateY(84deg) scale(0.92);
   }
   54% {
-    transform: rotateY(96deg) scale(0.91);
+    transform: rotateY(96deg) scale(0.92);
   }
   100% {
     transform: rotateY(180deg) scale(1);
@@ -97,37 +126,33 @@
     transform: rotateY(180deg) scale(1);
   }
   46% {
-    transform: rotateY(96deg) scale(0.91);
+    transform: rotateY(96deg) scale(0.92);
   }
   54% {
-    transform: rotateY(84deg) scale(0.91);
+    transform: rotateY(84deg) scale(0.92);
   }
   100% {
     transform: rotateY(0deg) scale(1);
   }
 }
 
-.pocket-flip-card {
-  transform-style: preserve-3d;
-  -webkit-transform-style: preserve-3d;
-  will-change: transform;
-}
-
 .pocket-flip-to-back {
-  animation: pocketFlipToBack 660ms cubic-bezier(0.24, 0.88, 0.34, 1) forwards;
+  animation: pocketFlipToBack 640ms cubic-bezier(0.24, 0.88, 0.34, 1) forwards;
 }
 
 .pocket-flip-to-front {
-  animation: pocketFlipToFront 660ms cubic-bezier(0.24, 0.88, 0.34, 1) forwards;
+  animation: pocketFlipToFront 640ms cubic-bezier(0.24, 0.88, 0.34, 1) forwards;
 }
 
-.pocket-face {
+.pocket-face-3d-front {
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   transform: translateZ(1px);
 }
 
-.pocket-face-back {
+.pocket-face-3d-back {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
   transform: rotateY(180deg) translateZ(1px);
 }
 
@@ -224,20 +249,21 @@
   box-shadow: inset 0 3px 9px rgba(0, 0, 0, 0.36);
 }
 
-/* --- Injection-Molded Surface Craft, Stepped Bezel, Side Grips & Controls --- */
+/* --- Playdate x Game Boy Machined Surface Craft --- */
 
-.pocket-fullbleed-edge {
+.pocket-machined-shell {
   box-shadow:
-    inset 0 0 46px rgba(0, 0, 0, 0.28),
-    inset 0 2px 0 rgba(255, 255, 255, 0.22),
-    inset 0 -4px 12px rgba(0, 0, 0, 0.38);
+    0 24px 60px rgba(0, 0, 0, 0.78),
+    inset 0 0 36px rgba(0, 0, 0, 0.24),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -3px 10px rgba(0, 0, 0, 0.38);
 }
 
 .bezel-stepped-outer {
   box-shadow:
     inset 0 4px 12px rgba(0, 0, 0, 0.88),
     inset 0 1px 2px rgba(0, 0, 0, 0.96),
-    0 2px 0 rgba(255, 255, 255, 0.16),
+    0 1.5px 0 rgba(255, 255, 255, 0.16),
     0 -1px 3px rgba(0, 0, 0, 0.52);
 }
 
@@ -251,15 +277,14 @@
 .lens-glass-sheen {
   background: linear-gradient(
     126deg,
-    rgba(255, 255, 255, 0.13) 0%,
-    rgba(255, 255, 255, 0.045) 18%,
+    rgba(255, 255, 255, 0.12) 0%,
+    rgba(255, 255, 255, 0.04) 18%,
     rgba(255, 255, 255, 0) 38%,
     rgba(255, 255, 255, 0) 76%,
     rgba(255, 255, 255, 0.03) 100%
   );
 }
 
-/* Ergonomic Molded Side Grip Rails */
 .grip-rail-ridges {
   background-image: repeating-linear-gradient(
     180deg,
@@ -272,46 +297,45 @@
   );
 }
 
-/* Deep Individual Action Button Sockets & Travel Physics */
+/* Deep Individual Action Button Sockets & Crisp 2D Travel Physics */
 .button-socket {
   box-shadow:
     inset 0 5px 11px rgba(0, 0, 0, 0.92),
     inset 0 1px 3px rgba(0, 0, 0, 0.98),
-    0 1.5px 0 rgba(255, 255, 255, 0.22);
-  transition: box-shadow 50ms ease-out;
+    0 1.5px 0 rgba(255, 255, 255, 0.2);
+  transition: box-shadow 45ms ease-out;
 }
 
 .button-socket-pressed {
   box-shadow:
     inset 0 7px 14px rgba(0, 0, 0, 0.98),
     inset 0 2px 5px rgba(0, 0, 0, 1),
-    0 1px 0 rgba(255, 255, 255, 0.14);
+    0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 .tactile-ab-btn {
   box-shadow:
     0 6px 12px rgba(0, 0, 0, 0.68),
     0 2px 3px rgba(0, 0, 0, 0.78),
-    inset 0 3px 6px rgba(255, 255, 255, 0.34),
+    inset 0 3px 6px rgba(255, 255, 255, 0.32),
     inset 0 -6px 10px rgba(0, 0, 0, 0.6);
-  transition: transform 45ms ease-out, box-shadow 45ms ease-out;
+  transition: transform 40ms ease-out, box-shadow 40ms ease-out;
 }
 
 .tactile-ab-btn-pressed {
-  transform: translateY(2px) scale(0.97);
+  transform: translateY(2px) scale(0.975);
   box-shadow:
     0 1px 2px rgba(0, 0, 0, 0.75),
     inset 0 5px 11px rgba(0, 0, 0, 0.82),
     inset 0 -1px 2px rgba(255, 255, 255, 0.12);
 }
 
-/* Matte Silicone Pill Buttons */
 .silicone-pill {
   box-shadow:
     0 3px 5px rgba(0, 0, 0, 0.62),
     inset 0 2px 3px rgba(255, 255, 255, 0.24),
     inset 0 -2px 4px rgba(0, 0, 0, 0.55);
-  transition: transform 45ms ease-out, box-shadow 45ms ease-out;
+  transition: transform 40ms ease-out, box-shadow 40ms ease-out;
 }
 
 .silicone-pill-pressed {
@@ -321,22 +345,29 @@
     inset 0 3px 5px rgba(0, 0, 0, 0.82);
 }
 
-/* Recessed Torx / Phillips Screw Wells */
+/* Precision Machined Hex / Torx Corner Bolts */
 .screw-well {
-  background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.85) 55%, rgba(0, 0, 0, 0.45) 100%);
+  background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.86) 58%, rgba(0, 0, 0, 0.4) 100%);
   box-shadow:
     inset 0 2px 4px rgba(0, 0, 0, 0.95),
     0 1px 0 rgba(255, 255, 255, 0.2);
 }
 
 .screw-head-metal {
-  background: radial-gradient(circle at 32% 30%, #6a707a 0%, #2d3138 55%, #16181c 100%);
+  background: radial-gradient(circle at 32% 30%, #717782 0%, #30343c 55%, #16181c 100%);
   box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.25),
+    inset 0 1px 1px rgba(255, 255, 255, 0.28),
     0 1px 2px rgba(0, 0, 0, 0.9);
 }
 
-/* Rear Cartridge Bay & Brass 32-Pin Contacts */
+/* Playdate-style Corner Lanyard Eyelet */
+.lanyard-eyelet {
+  box-shadow:
+    inset 0 3px 6px rgba(0, 0, 0, 0.92),
+    0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+/* Rear Cartridge Bay, Guide Rails & Brass 32-Pin Contacts */
 .cartridge-ribs {
   background-image: repeating-linear-gradient(
     90deg,
@@ -350,11 +381,23 @@
 .brass-pins {
   background-image: repeating-linear-gradient(
     90deg,
-    #d4a644 0px,
-    #f2cd6d 2px,
-    #8c661c 3px,
+    #d8aa46 0px,
+    #f6d476 2px,
+    #8d661a 3px,
     #141518 3px,
     #141518 6px
+  );
+}
+
+.battery-latch-ridges {
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0.42) 0px,
+    rgba(0, 0, 0, 0.42) 2px,
+    rgba(255, 255, 255, 0.16) 2px,
+    rgba(255, 255, 255, 0.16) 3.5px,
+    transparent 3.5px,
+    transparent 6px
   );
 }
 
@@ -392,7 +435,6 @@
   animation: topLoadPullOut 260ms ease-in forwards;
 }
 
-/* Custom subtle scrollbars inside SYS & Docked Tray */
 .pocket-scroll::-webkit-scrollbar {
   width: 5px;
   height: 5px;
