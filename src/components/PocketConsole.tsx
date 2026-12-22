@@ -612,46 +612,48 @@ export const PocketConsole: React.FC<PocketConsoleProps> = ({
 
                     {/* Inner Recessed 2-Bit Glass Screen Well */}
                     <div className="bezel-stepped-inner relative flex-1 overflow-hidden rounded-[7px] border border-black bg-[#101214] p-[3.5px]">
-                      <div
-                        className="relative aspect-[3/2] w-full overflow-hidden rounded-[4px] border border-black"
-                        style={{
-                          backgroundColor: pwrLedActive ? theme.colors[0] : '#1A1E18',
-                        }}
-                      >
-                        <canvas
-                          ref={canvasRef}
-                          width={SCREEN_WIDTH * 2}
-                          height={SCREEN_HEIGHT * 2}
-                          onPointerDown={handleCanvasPointerDown}
-                          style={{ filter: contrastFilter }}
-                          className={`pixel-canvas block h-full w-full ${
-                            phase === 'powering-off'
-                              ? 'animate-lcd-poweroff'
-                              : powerOn
-                                ? 'opacity-100 transition-opacity duration-150'
-                                : 'opacity-0'
-                          }`}
-                        />
-
-                        {!powerOn && phase === 'off' && (
-                          <div
-                            className="pointer-events-none absolute inset-0 flex items-center justify-center"
-                            style={{
-                              background:
-                                'linear-gradient(135deg, rgba(255,255,255,0.05) 0%, rgba(0,0,0,0) 45%, rgba(0,0,0,0.28) 100%)',
-                            }}
-                          >
-                            <span className="text-[9px] font-bold tracking-[0.22em] text-white/15 uppercase">
-                              POWER OFF
-                            </span>
-                          </div>
-                        )}
-
                         <div
-                          className={`pointer-events-none absolute inset-0 ${SCREEN_OVERLAY_CLASS[theme.screenTypeId]}`}
-                        />
-                        <div className="lens-glass-sheen pointer-events-none absolute inset-0" />
-                      </div>
+                          className="relative aspect-[3/2] w-full overflow-hidden rounded-[4px] border border-black"
+                          style={{
+                            backgroundColor: pwrLedActive
+                              ? theme.colors[0]
+                              : theme.isDarkEmissive
+                                ? '#15171A'
+                                : '#353C2E',
+                          }}
+                        >
+                          <canvas
+                            ref={canvasRef}
+                            width={SCREEN_WIDTH * 2}
+                            height={SCREEN_HEIGHT * 2}
+                            onPointerDown={handleCanvasPointerDown}
+                            style={{ filter: contrastFilter }}
+                            className={`pixel-canvas block h-full w-full ${
+                              phase === 'powering-off'
+                                ? 'animate-lcd-poweroff'
+                                : powerOn
+                                  ? 'opacity-100 transition-opacity duration-150'
+                                  : 'opacity-0'
+                            }`}
+                          />
+
+                          {/* Authentic unlit matte LCD glass tint when powered off */}
+                          {!powerOn && phase === 'off' && (
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0"
+                              style={{
+                                background:
+                                  'radial-gradient(ellipse at 50% 45%, rgba(255,255,255,0.04) 0%, rgba(0,0,0,0.22) 100%)',
+                              }}
+                            />
+                          )}
+
+                          <div
+                            className={`pointer-events-none absolute inset-0 ${SCREEN_OVERLAY_CLASS[theme.screenTypeId]}`}
+                          />
+                          <div className="lens-glass-sheen pointer-events-none absolute inset-0" />
+                        </div>
                     </div>
                   </div>
                 </div>

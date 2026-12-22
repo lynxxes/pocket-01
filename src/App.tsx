@@ -9,7 +9,7 @@ import {
   renderBootSequence,
   renderEmptySlotOS,
 } from './engine/bootSequence';
-import { hapticEngine } from './engine/haptics';
+import { ensureHapticBridge, hapticEngine, triggerHaptic, unlockHaptics } from './engine/haptics';
 import { drawBox, drawMiniText, drawRect } from './engine/pixelFont';
 import {
   DEFAULT_CONSOLE_CONFIG,
@@ -100,7 +100,6 @@ function renderContrastOSD(
   const label = isDarkEmissive ? 'BACKLIGHT' : 'CONTRAST';
   drawMiniText(ctx, label, x + 6, y + 6, palette, 3);
 
-  // 9 discrete hardware segments (-4..+4 -> 1..9 filled)
   const filled = Math.max(1, Math.min(9, level + 5));
   const barX = x + 58;
   for (let i = 0; i < 9; i++) {
@@ -114,8 +113,11 @@ function renderContrastOSD(
 export const App: React.FC = () => {
   const [config, setConfig] = useState<ConsoleConfig>(DEFAULT_CONSOLE_CONFIG);
   const [hydrated, setHydrated] = useState(false);
-  const [powerOn, setPowerOn] = useState(true);
-  const [phase, setPhase] = useState<ConsolePhase>('booting');
+
+  // Powered OFF by default whenever the console loads
+  const [powerOn, setPowerOn] = useState(false);
+  const [phase, setPhase] = useState<ConsolePhase>('off');
+
   const [sysOpen, setSysOpen] = useState(false);
   const [flipped, setFlipped] = useState(false);
   const [isFlipping, setIsFlipping] = useState(false);
@@ -152,7 +154,6 @@ export const App: React.FC = () => {
   const pendingJogDeltaRef = useRef<number>(0);
   const pendingJogPressRef = useRef<boolean>(false);
   const contrastOsdTimerRef = useRef<number>(0);
-  const selectUsedForContrastRef = useRef<boolean>(false);
 
   const bootElapsedRef = useRef<number>(0);
   const bootChimePlayedRef = useRef<boolean>(false);
@@ -170,7 +171,7 @@ export const App: React.FC = () => {
   overlayOpenRef.current = sysOpen || flipped || isFlipping;
 
   const haptics = useCallback((pattern: number | number[]) => {
-    hapticEngine.pulse(pattern);
+    triggerHaptic(pattern);
   }, []);
 
   const triggerFlip = useCallback((toBack: boolean) => {
@@ -243,9 +244,11 @@ export const App: React.FC = () => {
     audioEngine.playPowerThump();
   }, []);
 
-  // Hydrate config, durable storage, and offscreen 240x160 buffer on mount
+  // Hydrate config, durable storage, haptic switch DOM bridge, and offscreen 240x160 buffer on mount
   useEffect(() => {
     let alive = true;
+    ensureHapticBridge();
+
     const offscreen = document.createElement('canvas');
     offscreen.width = SCREEN_WIDTH;
     offscreen.height = SCREEN_HEIGHT;
@@ -262,9 +265,6 @@ export const App: React.FC = () => {
       audioEngine.setSettings(loadedCfg.audio);
       setStoragePersisted(durable);
       setHydrated(true);
-      bootElapsedRef.current = 0;
-      bootChimePlayedRef.current = false;
-      setPhase('booting');
     })();
 
     return () => {
@@ -280,32 +280,30 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Unlock Web Audio + Dual Haptics on very first user gesture
+  // Unlock iOS Playback Audio Session + Dual Haptics on very first user gesture
   useEffect(() => {
     const unlockOnce = () => {
-      hapticEngine.unlock();
+      unlockHaptics();
       audioEngine.unlock();
     };
     window.addEventListener('pointerdown', unlockOnce, { passive: true });
+    window.addEventListener('touchstart', unlockOnce, { passive: true });
     window.addEventListener('keydown', unlockOnce, { passive: true });
     return () => {
       window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('touchstart', unlockOnce);
       window.removeEventListener('keydown', unlockOnce);
     };
   }, []);
 
-  // Zero-Latency Button Handler with Distinct Press-Down & Release-Up Foley + Dual Haptics
+  // Zero-Latency Button Handler: ALWAYS fires mechanical Foley & haptics even while powered OFF!
   const handleButtonChange = useCallback((btn: ButtonName, pressed: boolean) => {
-    hapticEngine.unlock();
+    unlockHaptics();
     audioEngine.unlock();
     const wasPressed = heldRef.current[btn];
     if (wasPressed === pressed) return;
     heldRef.current[btn] = pressed;
     setPressedButtons((prev) => ({ ...prev, [btn]: pressed }));
-
-    if (btn === 'select' && !pressed) {
-      selectUsedForContrastRef.current = false;
-    }
 
     if (btn === 'up' || btn === 'down' || btn === 'left' || btn === 'right') {
       repeatTimersRef.current[btn] = 0;
@@ -315,10 +313,10 @@ export const App: React.FC = () => {
     const kind = buttonAudioKind(btn);
     if (pressed) {
       audioEngine.playButtonClick(kind);
-      hapticEngine.press();
+      triggerHaptic('medium');
     } else {
       audioEngine.playButtonRelease(kind);
-      hapticEngine.release();
+      triggerHaptic('release');
     }
   }, []);
 
@@ -327,23 +325,9 @@ export const App: React.FC = () => {
   const onJogTick = useCallback((delta: 1 | -1) => {
     audioEngine.unlock();
     audioEngine.playJogTick(delta);
-    hapticEngine.pulse(8);
+    triggerHaptic('tick');
 
-    // 1. Hardware Contrast / Backlight Trick: holding SELECT while rolling jog wheel
-    if (heldRef.current.select && powerRef.current && !flippedRef.current) {
-      selectUsedForContrastRef.current = true;
-      const nextLevel = Math.max(-4, Math.min(4, configRef.current.displayContrast + delta));
-      if (nextLevel !== configRef.current.displayContrast) {
-        const nextConfig: ConsoleConfig = { ...configRef.current, displayContrast: nextLevel };
-        setConfig(nextConfig);
-        configRef.current = nextConfig;
-        void saveConsoleConfig(nextConfig);
-      }
-      contrastOsdTimerRef.current = 1.65;
-      return;
-    }
-
-    // 2. SYS Menu: rapidly dial through the 20 curated Hardware Themes with live preview
+    // 1. SYS Menu: dial through the 20 curated Hardware Themes (works even when powered off!)
     if (sysOpenRef.current) {
       const idx = UNIFIED_THEMES.findIndex((t) => t.id === configRef.current.themeId);
       const cur = idx >= 0 ? idx : 0;
@@ -357,44 +341,60 @@ export const App: React.FC = () => {
       return;
     }
 
+    // While powered OFF, wheel still clicks physically but sends zero input to the screen
+    if (!powerRef.current || flippedRef.current) return;
+
+    // 2. Hardware Contrast / Backlight Trick: holding SELECT while rolling jog wheel
+    if (heldRef.current.select) {
+      const nextLevel = Math.max(-4, Math.min(4, configRef.current.displayContrast + delta));
+      if (nextLevel !== configRef.current.displayContrast) {
+        const nextConfig: ConsoleConfig = { ...configRef.current, displayContrast: nextLevel };
+        setConfig(nextConfig);
+        configRef.current = nextConfig;
+        void saveConsoleConfig(nextConfig);
+      }
+      contrastOsdTimerRef.current = 1.65;
+      return;
+    }
+
     // 3. Running Cartridge: forward discrete detent ticks to active CartridgeAPI
-    if (!flippedRef.current && powerRef.current && phaseRef.current === 'running') {
+    if (phaseRef.current === 'running') {
       pendingJogDeltaRef.current += delta;
     }
   }, []);
 
   const onJogPress = useCallback(() => {
-    hapticEngine.unlock();
+    unlockHaptics();
     audioEngine.unlock();
 
-    // 1. In SYS Menu: inward press confirms active theme and closes SYS
     if (sysOpenRef.current) {
       setSysOpen(false);
       return;
     }
 
-    // 2. Empty Slot OS: inward press flips to rear cartridge bay
-    if (!flippedRef.current && powerRef.current && phaseRef.current === 'empty-slot') {
+    // While powered OFF, wheel still clicks physically but sends zero input to the screen
+    if (!powerRef.current || flippedRef.current) return;
+
+    if (phaseRef.current === 'empty-slot') {
       triggerFlip(true);
       return;
     }
 
-    // 3. Running Cartridge: forward inward press (Anvil Burst / quick-inspect / confirm)
-    if (!flippedRef.current && powerRef.current && phaseRef.current === 'running') {
+    if (phaseRef.current === 'running') {
       pendingJogPressRef.current = true;
     }
   }, [triggerFlip]);
 
   const handleJogPressStart = useCallback(() => {
-    hapticEngine.unlock();
+    unlockHaptics();
     audioEngine.unlock();
     audioEngine.playJogPress(true);
-    hapticEngine.press();
+    triggerHaptic('medium');
   }, []);
 
   const handleJogPressEnd = useCallback(() => {
     audioEngine.playJogPress(false);
-    hapticEngine.release();
+    triggerHaptic('release');
   }, []);
 
   // Keyboard Controls
@@ -402,10 +402,10 @@ export const App: React.FC = () => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
         e.preventDefault();
-        hapticEngine.unlock();
+        unlockHaptics();
         audioEngine.unlock();
         audioEngine.playButtonClick('sys');
-        hapticEngine.press();
+        triggerHaptic('medium');
         if (flipped) {
           triggerFlip(false);
         } else {
@@ -460,8 +460,8 @@ export const App: React.FC = () => {
         prevHeldRef.current[b] = cur;
       }
 
-      // Tuned directional auto-repeat: initial tap immediate, 220ms delay, then every 110ms
-      if (!overlayOpenRef.current) {
+      // Tuned directional auto-repeat (only while powered ON and not in overlays)
+      if (powerRef.current && !overlayOpenRef.current) {
         for (const dir of DPAD_BUTTONS as Array<'up' | 'down' | 'left' | 'right'>) {
           if (heldRef.current[dir]) {
             if (!justPressed[dir]) {
@@ -508,7 +508,7 @@ export const App: React.FC = () => {
           if (!bootChimePlayedRef.current && bootElapsedRef.current >= BOOT_LOCK_TIME_SEC) {
             bootChimePlayedRef.current = true;
             audioEngine.playBootChime();
-            hapticEngine.pulse(12);
+            hapticEngine.tick();
           }
 
           const activeCart = getCartridgeById(configRef.current.activeCartId);
@@ -548,7 +548,6 @@ export const App: React.FC = () => {
           }
         }
 
-        // Minimal 2-bit Contrast / Backlight Hardware OSD overlay when SELECT + Jog Wheel is rolled
         if (contrastOsdTimerRef.current > 0 && currentPhase !== 'powering-off') {
           renderContrastOSD(bufCtx, pal, configRef.current.displayContrast, theme.isDarkEmissive);
         }
@@ -600,7 +599,7 @@ export const App: React.FC = () => {
   // --- Console Hardware Actions ---
 
   const handleTogglePower = () => {
-    hapticEngine.unlock();
+    unlockHaptics();
     audioEngine.unlock();
     if (powerOffTimerRef.current !== null) {
       window.clearTimeout(powerOffTimerRef.current);
@@ -609,7 +608,7 @@ export const App: React.FC = () => {
 
     const turningOn = !powerOn || phase === 'powering-off';
     audioEngine.playPowerSwitch(turningOn);
-    hapticEngine.pulse(turningOn ? [14, 18, 8] : 16);
+    triggerHaptic('heavy');
 
     if (turningOn) {
       setPowerOn(true);
@@ -636,10 +635,10 @@ export const App: React.FC = () => {
   };
 
   const handleOpenSys = () => {
-    hapticEngine.unlock();
+    unlockHaptics();
     audioEngine.unlock();
     audioEngine.playButtonClick('sys');
-    hapticEngine.press();
+    triggerHaptic('medium');
     if (flipped) {
       triggerFlip(false);
     }
@@ -647,10 +646,10 @@ export const App: React.FC = () => {
   };
 
   const handleFlipDevice = (toBack: boolean) => {
-    hapticEngine.unlock();
+    unlockHaptics();
     audioEngine.unlock();
     audioEngine.playButtonClick('sys');
-    hapticEngine.press();
+    triggerHaptic('medium');
     if (toBack) {
       setSysOpen(false);
     }
@@ -659,16 +658,16 @@ export const App: React.FC = () => {
 
   const handleCartFrictionTick = useCallback(() => {
     audioEngine.playCartFrictionTick();
-    hapticEngine.pulse(4);
+    triggerHaptic('tick');
   }, []);
 
   const handlePullOutCartridge = async () => {
     if (!configRef.current.activeCartId) return;
-    hapticEngine.unlock();
+    unlockHaptics();
     audioEngine.unlock();
     await persistActiveCart();
     audioEngine.playCartEject();
-    hapticEngine.pulse([12, 22, 8]);
+    triggerHaptic('heavy');
 
     setCartAnim('ejecting');
     if (swapTimerRef.current !== null) window.clearTimeout(swapTimerRef.current);
@@ -693,10 +692,10 @@ export const App: React.FC = () => {
   };
 
   const handleSelectCartridge = async (cartId: string) => {
-    hapticEngine.unlock();
+    unlockHaptics();
     audioEngine.unlock();
 
-    if (cartId === configRef.current.activeCartId && phaseRef.current === 'running') {
+    if (cartId === configRef.current.activeCartId) {
       handleFlipDevice(false);
       return;
     }
@@ -705,7 +704,7 @@ export const App: React.FC = () => {
     if (swapTimerRef.current !== null) window.clearTimeout(swapTimerRef.current);
 
     audioEngine.playCartInsert();
-    hapticEngine.pulse([14, 24, 18]);
+    triggerHaptic('heavy');
 
     const nextConfig: ConsoleConfig = { ...configRef.current, activeCartId: cartId };
     setConfig(nextConfig);
@@ -716,19 +715,18 @@ export const App: React.FC = () => {
     swapTimerRef.current = window.setTimeout(() => {
       setCartAnim('idle');
       triggerFlip(false);
-      if (!powerRef.current) {
-        setPowerOn(true);
-        powerRef.current = true;
+      // Respect current power state: if already ON, cold-boot into new cart; if OFF, stay OFF ready to boot!
+      if (powerRef.current) {
+        startBootSequence();
       }
-      startBootSequence();
     }, 540);
   };
 
   const handleUpdateConfig = (patch: Partial<ConsoleConfig>) => {
-    hapticEngine.unlock();
+    unlockHaptics();
     audioEngine.unlock();
     audioEngine.playButtonClick('pill');
-    hapticEngine.press();
+    triggerHaptic('light');
     const nextConfig: ConsoleConfig = { ...configRef.current, ...patch };
     setConfig(nextConfig);
     configRef.current = nextConfig;
@@ -736,19 +734,21 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateAudio = (patch: Partial<AudioSettings>) => {
-    hapticEngine.unlock();
+    unlockHaptics();
     audioEngine.unlock();
     const nextAudio: AudioSettings = { ...configRef.current.audio, ...patch };
     const nextConfig: ConsoleConfig = { ...configRef.current, audio: nextAudio };
     audioEngine.setSettings(nextAudio);
     audioEngine.playButtonClick('pill');
-    hapticEngine.press();
+    triggerHaptic('light');
     setConfig(nextConfig);
     configRef.current = nextConfig;
     void saveConsoleConfig(nextConfig);
   };
 
   const handleExportSav = async () => {
+    unlockHaptics();
+    triggerHaptic('medium');
     await persistActiveCart();
     const cartSaves: Record<string, unknown> = {};
     for (const cart of CARTRIDGES) {
@@ -793,6 +793,8 @@ export const App: React.FC = () => {
   };
 
   const handleResetCartSave = async () => {
+    unlockHaptics();
+    triggerHaptic('heavy');
     const activeId = configRef.current.activeCartId;
     if (!activeId) return;
     await clearCartridgeSave(activeId);
@@ -823,7 +825,7 @@ export const App: React.FC = () => {
         canvasRef={canvasRef}
         onButtonChange={handleButtonChange}
         onCanvasTap={(x, y) => {
-          hapticEngine.unlock();
+          unlockHaptics();
           audioEngine.unlock();
           pendingTapRef.current = { x, y };
         }}

@@ -10,28 +10,24 @@ import {
 import type { Palette2Bit } from './types';
 import { SCREEN_HEIGHT, SCREEN_WIDTH } from './types';
 
-// Shaded 2-bit Anvil & Altar Crest (20x16)
-const ANVIL_ALTAR_CREST: string[] = [
-  '.........33.........',
-  '........3013........',
-  '.......301213.......',
-  '.......312213.......',
-  '........3223........',
-  '....333333333333....',
-  '..3300001111222333..',
-  '.300111112222222333.',
-  '..333222222222333...',
-  '.....332222233......',
-  '......3122233.......',
-  '.....331222333......',
-  '...3300112222333....',
-  '..300111222222233...',
-  '..333333333333333...',
-  '....222222222222....',
+// Compact 2-bit shaded Anvil & Altar Crest (16x12)
+const ANVIL_MINI_CREST: string[] = [
+  '.......33.......',
+  '......3013......',
+  '......3123......',
+  '..333333333333..',
+  '3300011122223333',
+  '.3322222222333..',
+  '....3322233.....',
+  '.....31223......',
+  '...330122233....',
+  '..30011222233...',
+  '..33333333333...',
+  '....22222222....',
 ];
 
-export const BOOT_DURATION_SEC = 2.25;
-export const BOOT_LOCK_TIME_SEC = 0.95;
+export const BOOT_LOCK_TIME_SEC = 0.88;
+export const BOOT_DURATION_SEC = 2.28; // ~0.88s drop-in + ~1.40s clean hold
 
 export function renderBootSequence(
   ctx: CanvasRenderingContext2D,
@@ -52,43 +48,40 @@ export function renderBootSequence(
   drawRect(ctx, SCREEN_WIDTH - 7, SCREEN_HEIGHT - 12, 1, 6, palette, 1);
 
   const tScroll = Math.min(1, elapsedSec / BOOT_LOCK_TIME_SEC);
-  // Smooth cubic ease-out for nostalgic crisp drop-in
-  const eased = 1 - Math.pow(1 - tScroll, 2.2);
-  const logoY = Math.round(-44 + eased * (42 - -44));
+  const eased = 1 - Math.pow(1 - tScroll, 2.3);
+  const titleY = Math.round(-28 + eased * (56 - -28));
 
-  // Draw shaded crest centered above wordmark
-  drawSprite(ctx, ANVIL_ALTAR_CREST, SCREEN_WIDTH / 2 - 20, logoY, palette, 2);
+  // Bold 2-bit POCKET-01 wordmark dropping smoothly into center screen
+  drawText(ctx, 'POCKET-01', SCREEN_WIDTH / 2 + 1, titleY + 1, palette, 1, 2, 'center');
+  drawText(ctx, 'POCKET-01', SCREEN_WIDTH / 2, titleY, palette, 3, 2, 'center');
 
-  // Wordmark with crisp 2-bit drop shadow
-  const wordY = logoY + 37;
-  drawText(ctx, 'ANVIL & ALTAR', SCREEN_WIDTH / 2 + 1, wordY + 1, palette, 1, 2, 'center');
-  drawText(ctx, 'ANVIL & ALTAR', SCREEN_WIDTH / 2, wordY, palette, 3, 2, 'center');
-
-  // Gleam sweep right after chime lock-in
-  if (elapsedSec >= BOOT_LOCK_TIME_SEC && elapsedSec <= BOOT_LOCK_TIME_SEC + 0.42) {
-    const gleamP = (elapsedSec - BOOT_LOCK_TIME_SEC) / 0.42;
-    const gx = Math.floor(32 + gleamP * 176);
-    drawRect(ctx, gx, wordY - 1, 4, 16, palette, 0);
+  // Gleam sweep right as the rising 2-tone boot chime locks in
+  if (elapsedSec >= BOOT_LOCK_TIME_SEC && elapsedSec <= BOOT_LOCK_TIME_SEC + 0.36) {
+    const gleamP = (elapsedSec - BOOT_LOCK_TIME_SEC) / 0.36;
+    const gx = Math.floor(46 + gleamP * 148);
+    drawRect(ctx, gx, titleY - 1, 4, 16, palette, 0);
   }
 
-  // Post-lock system verification readout
+  // Subtitle GAMING CONSOLE + Anvil & Altar micro-mark appear cleanly on lock-in
   if (elapsedSec >= BOOT_LOCK_TIME_SEC) {
     const afterLock = elapsedSec - BOOT_LOCK_TIME_SEC;
-    const blinkOn = Math.floor(afterLock * 7) % 2 === 0 || afterLock > 0.65;
 
-    // Decorative divider rule
-    drawRect(ctx, 44, wordY + 18, 152, 1, palette, 2);
-    drawRect(ctx, 44, wordY + 19, 152, 1, palette, 1);
+    // Crisp horizontal divider rule
+    drawRect(ctx, 54, titleY + 19, 132, 1, palette, 2);
+    drawRect(ctx, 54, titleY + 20, 132, 1, palette, 1);
 
-    if (blinkOn) {
-      drawText(ctx, 'POCKET-01 // SYSTEM OK', SCREEN_WIDTH / 2, wordY + 25, palette, 3, 1, 'center');
+    // GAMING CONSOLE subtitle
+    drawText(ctx, 'GAMING CONSOLE', SCREEN_WIDTH / 2, titleY + 26, palette, 3, 1, 'center');
+
+    // Compact Anvil & Altar micro-mark beneath
+    if (afterLock >= 0.14) {
+      drawSprite(ctx, ANVIL_MINI_CREST, SCREEN_WIDTH / 2 - 8, titleY + 42, palette, 1);
+      drawMiniText(ctx, 'ANVIL & ALTAR', SCREEN_WIDTH / 2, titleY + 58, palette, 2, 'center');
     }
 
-    const romLine = cartCode ? `ROM DETECTED: ${cartCode}` : 'NO CARTRIDGE INSERTED';
-    drawMiniText(ctx, romLine, SCREEN_WIDTH / 2, wordY + 38, palette, 2, 'center');
-
-    // Bottom tiny copyright line
-    drawMiniText(ctx, '2-BIT HANDHELD OS V1.0', SCREEN_WIDTH / 2, SCREEN_HEIGHT - 13, palette, 1, 'center');
+    // Subtle bottom cartridge detection line
+    const romLine = cartCode ? `CARTRIDGE: ${cartCode}` : 'NO CARTRIDGE INSERTED';
+    drawMiniText(ctx, romLine, SCREEN_WIDTH / 2, SCREEN_HEIGHT - 12, palette, 1, 'center');
   }
 }
 
@@ -99,30 +92,26 @@ export function renderEmptySlotOS(
 ): void {
   clearScreen(ctx, palette, 0);
 
-  // Subtle dithered header banner
   drawDitherRect(ctx, 0, 0, SCREEN_WIDTH, 18, palette, 0, 1);
   drawRect(ctx, 0, 18, SCREEN_WIDTH, 2, palette, 3);
   drawText(ctx, 'POCKET-01 // OS TRAY', SCREEN_WIDTH / 2, 5, palette, 3, 1, 'center');
 
-  // Cartridge slot illustration box
-  drawBox(ctx, 30, 30, 180, 74, palette, 0, 3, 1);
-  drawBox(ctx, 42, 40, 156, 26, palette, 1, 2);
+  drawBox(ctx, 26, 30, 188, 74, palette, 0, 3, 1);
+  drawBox(ctx, 38, 40, 164, 26, palette, 1, 2);
 
-  // Animated cartridge icon bobbing above empty slot
   const bob = Math.round(Math.sin(timeSec * 3.8) * 2);
-  drawBox(ctx, 96, 44 + bob, 48, 18, palette, 0, 3);
-  drawRect(ctx, 102, 47 + bob, 36, 3, palette, 2);
+  drawBox(ctx, 94, 44 + bob, 52, 18, palette, 0, 3);
+  drawRect(ctx, 100, 47 + bob, 40, 3, palette, 2);
   drawMiniText(ctx, 'NO CART', 120, 53 + bob, palette, 3, 'center');
 
-  drawText(ctx, 'CARTRIDGE SLOT EMPTY', SCREEN_WIDTH / 2, 74, palette, 3, 1, 'center');
-  drawMiniText(ctx, 'TAP TOP LIP OR PRESS A', SCREEN_WIDTH / 2, 88, palette, 2, 'center');
+  drawText(ctx, 'NO CARTRIDGE INSERTED', SCREEN_WIDTH / 2, 74, palette, 3, 1, 'center');
+  drawMiniText(ctx, 'TAP FLIP OR PRESS A TO LOAD', SCREEN_WIDTH / 2, 88, palette, 2, 'center');
 
-  // Blinking prompt bar
   const pulse = Math.floor(timeSec * 2.5) % 2 === 0;
   drawBox(ctx, 38, 114, 164, 20, palette, pulse ? 3 : 1, 3);
   drawText(
     ctx,
-    'OPEN CARTRIDGE CASE',
+    'FLIP TO REAR BAY',
     SCREEN_WIDTH / 2,
     121,
     palette,
@@ -131,5 +120,5 @@ export function renderEmptySlotOS(
     'center',
   );
 
-  drawMiniText(ctx, 'SYS: HARDWARE  |  A: CASE', SCREEN_WIDTH / 2, 147, palette, 2, 'center');
+  drawMiniText(ctx, 'SYS: THEMES  |  A: REAR BAY', SCREEN_WIDTH / 2, 147, palette, 2, 'center');
 }

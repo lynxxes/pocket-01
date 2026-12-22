@@ -2,6 +2,15 @@ import type { AudioSettings, AudioSynth } from './types';
 
 type BgmTrack = 'title' | 'expedition' | 'room';
 
+/**
+ * Tiny 0.1s silent 8kHz 8-bit mono PCM WAV (valid RIFF/WAVE header + silence bytes).
+ * Playing this via an unmuted HTML5 <audio playsinline loop> element on first user
+ * gesture locks iOS Safari into the Media/Playback audio session so all Web Audio API
+ * sound effects & chiptunes bypass the physical iPhone silent/ringer switch.
+ */
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
 const NOTE_FREQ: Record<string, number> = {
   C3: 130.81, D3: 146.83, E3: 164.81, F3: 174.61, G3: 196.0, A3: 220.0, B3: 246.94,
   C4: 261.63, D4: 293.66, Eb4: 311.13, E4: 329.63, F4: 349.23, Fs4: 369.99, G4: 392.0, Ab4: 415.3, A4: 440.0, Bb4: 466.16, B4: 493.88,
@@ -64,6 +73,9 @@ export class PocketAudioEngine implements AudioSynth {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private silentLoopEl: HTMLAudioElement | null = null;
+  private playbackSessionLocked = false;
+
   private humOsc1: OscillatorNode | null = null;
   private humOsc2: OscillatorNode | null = null;
   private humGain: GainNode | null = null;
@@ -77,6 +89,51 @@ export class PocketAudioEngine implements AudioSynth {
     bgmEnabled: true,
     lcdHumEnabled: false,
   };
+
+  /**
+   * Forces iOS Safari / standalone PWA into the Media/Playback audio session so
+   * Web Audio API sounds bypass the physical ringer/silent switch.
+   */
+  private activateIOSPlaybackSession(): void {
+    if (typeof window === 'undefined' || typeof navigator === 'undefined') return;
+
+    // 1. Modern Safari Audio Session API (iOS 17+)
+    try {
+      const nav = navigator as Navigator & { audioSession?: { type: string } };
+      if ('audioSession' in nav && nav.audioSession) {
+        nav.audioSession.type = 'playback';
+      }
+    } catch {
+      // ignore unsupported
+    }
+
+    // 2. HTML5 <audio playsinline loop> silent WAV carrier for universal iOS silent-switch bypass
+    if (!this.silentLoopEl && typeof document !== 'undefined') {
+      const el = document.createElement('audio');
+      el.src = SILENT_WAV_DATA_URI;
+      el.loop = true;
+      el.muted = false;
+      el.volume = 1.0;
+      el.preload = 'auto';
+      el.setAttribute('playsinline', '');
+      el.setAttribute('webkit-playsinline', '');
+      el.setAttribute('aria-hidden', 'true');
+      el.style.display = 'none';
+      document.body?.appendChild(el);
+      this.silentLoopEl = el;
+    }
+
+    if (this.silentLoopEl && (!this.playbackSessionLocked || this.silentLoopEl.paused)) {
+      const p = this.silentLoopEl.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          this.playbackSessionLocked = true;
+        }).catch(() => {
+          // Will retry on next synchronous user gesture
+        });
+      }
+    }
+  }
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -111,7 +168,11 @@ export class PocketAudioEngine implements AudioSynth {
   }
 
   public unlock(): void {
-    this.ensureContext();
+    this.activateIOSPlaybackSession();
+    const ctx = this.ensureContext();
+    if (ctx && ctx.state === 'suspended') {
+      void ctx.resume();
+    }
   }
 
   public setSettings(next: AudioSettings): void {
@@ -210,7 +271,7 @@ export class PocketAudioEngine implements AudioSynth {
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(volume, now + 0.0035);
+    gain.gain.linearRampToValueAtTime(volume, now + 0.003);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     src.connect(filter);
@@ -243,7 +304,7 @@ export class PocketAudioEngine implements AudioSynth {
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(volume, now + 0.005);
+    gain.gain.linearRampToValueAtTime(volume, now + 0.004);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(gain);
@@ -259,82 +320,77 @@ export class PocketAudioEngine implements AudioSynth {
     if (!this.settings.sfxEnabled) return;
     if (kind === 'action') {
       // A / B: Snappy, higher-pitched micro-switch click on press-down
-      this.playNoiseBurst(0.018, 3900, 'bandpass', 0.19, 0, 2.8);
-      this.playTone(1720, 0.016, 'triangle', 0.085, 760);
-      this.playTone(320, 0.015, 'sine', 0.06, 150);
+      this.playNoiseBurst(0.018, 3900, 'bandpass', 0.2, 0, 2.8);
+      this.playTone(1720, 0.016, 'triangle', 0.09, 760);
+      this.playTone(320, 0.015, 'sine', 0.065, 150);
     } else if (kind === 'dpad') {
       // D-Pad: Crisp, low-pitched conductive rubber membrane thump on press-down
-      this.playNoiseBurst(0.028, 620, 'lowpass', 0.16, 0, 1.1);
-      this.playTone(168, 0.028, 'sine', 0.13, 74);
-      this.playNoiseBurst(0.012, 1900, 'bandpass', 0.06, 0, 1.8);
+      this.playNoiseBurst(0.028, 620, 'lowpass', 0.17, 0, 1.1);
+      this.playTone(168, 0.028, 'sine', 0.135, 74);
+      this.playNoiseBurst(0.012, 1900, 'bandpass', 0.065, 0, 1.8);
     } else if (kind === 'pill') {
       // Select / Start: Muted, soft matte-silicone press
-      this.playNoiseBurst(0.024, 780, 'lowpass', 0.1, 0, 1.0);
-      this.playTone(215, 0.024, 'sine', 0.085, 118);
+      this.playNoiseBurst(0.024, 780, 'lowpass', 0.11, 0, 1.0);
+      this.playTone(215, 0.024, 'sine', 0.09, 118);
     } else {
       // Recessed metallic SYS tack switch
-      this.playNoiseBurst(0.016, 4400, 'highpass', 0.15, 0, 2.2);
-      this.playTone(2250, 0.014, 'square', 0.045, 1300);
+      this.playNoiseBurst(0.016, 4400, 'highpass', 0.16, 0, 2.2);
+      this.playTone(2250, 0.014, 'square', 0.05, 1300);
     }
   }
 
   public playButtonRelease(kind: 'action' | 'dpad' | 'pill' | 'sys'): void {
     if (!this.settings.sfxEnabled) return;
     if (kind === 'action') {
-      // A / B: Light spring return tick on release-up
-      this.playNoiseBurst(0.014, 2850, 'bandpass', 0.075, 0, 2.4);
-      this.playTone(980, 0.014, 'triangle', 0.04, 1420);
+      this.playNoiseBurst(0.014, 2850, 'bandpass', 0.08, 0, 2.4);
+      this.playTone(980, 0.014, 'triangle', 0.045, 1420);
     } else if (kind === 'dpad') {
-      // D-Pad: Soft conductive rubber rebound tick on release-up
-      this.playNoiseBurst(0.016, 1150, 'bandpass', 0.055, 0, 1.6);
-      this.playTone(280, 0.014, 'sine', 0.042, 200);
+      this.playNoiseBurst(0.016, 1150, 'bandpass', 0.06, 0, 1.6);
+      this.playTone(280, 0.014, 'sine', 0.045, 200);
     } else if (kind === 'pill') {
-      // Select / Start: Ultra-subtle silicone release
-      this.playNoiseBurst(0.014, 900, 'lowpass', 0.04, 0, 1.0);
+      this.playNoiseBurst(0.014, 900, 'lowpass', 0.045, 0, 1.0);
     } else {
-      this.playNoiseBurst(0.012, 3200, 'highpass', 0.05, 0, 2.0);
+      this.playNoiseBurst(0.012, 3200, 'highpass', 0.055, 0, 2.0);
     }
   }
 
   public playJogTick(delta: 1 | -1): void {
     if (!this.settings.sfxEnabled) return;
-    // Directional metallic rotary encoder detent tick: slightly higher rolling up, lower rolling down
-    const pitchBase = delta > 0 ? 2780 : 2180;
-    const pingEnd = delta > 0 ? 1820 : 1380;
-    const filterFreq = delta > 0 ? 4400 : 3400;
-    this.playNoiseBurst(0.011, filterFreq, 'bandpass', 0.14, 0, 3.6);
-    this.playTone(pitchBase, 0.012, 'triangle', 0.075, pingEnd);
-    this.playTone(delta > 0 ? 480 : 380, 0.01, 'sine', 0.055, delta > 0 ? 290 : 210);
+    // Sharp, low-latency directional metallic rotary encoder detent tick
+    const pitchBase = delta > 0 ? 2950 : 2280;
+    const pingEnd = delta > 0 ? 1920 : 1420;
+    const filterFreq = delta > 0 ? 4600 : 3500;
+    this.playNoiseBurst(0.01, filterFreq, 'bandpass', 0.18, 0, 3.8);
+    this.playTone(pitchBase, 0.012, 'triangle', 0.09, pingEnd);
+    this.playTone(delta > 0 ? 520 : 410, 0.011, 'sine', 0.065, delta > 0 ? 310 : 220);
   }
 
   public playJogPress(down: boolean): void {
     if (!this.settings.sfxEnabled) return;
     if (down) {
-      // Heavier metallic tactile micro-switch click on inward jog press
-      this.playNoiseBurst(0.02, 4100, 'bandpass', 0.22, 0, 3.0);
-      this.playTone(1580, 0.018, 'triangle', 0.1, 640);
-      this.playTone(260, 0.024, 'sine', 0.13, 108);
+      this.playNoiseBurst(0.02, 4100, 'bandpass', 0.23, 0, 3.0);
+      this.playTone(1580, 0.018, 'triangle', 0.11, 640);
+      this.playTone(260, 0.024, 'sine', 0.14, 108);
     } else {
-      // Softer metallic spring return tick on release
-      this.playNoiseBurst(0.014, 3100, 'bandpass', 0.085, 0, 2.6);
-      this.playTone(1120, 0.014, 'triangle', 0.048, 1540);
+      this.playNoiseBurst(0.014, 3100, 'bandpass', 0.09, 0, 2.6);
+      this.playTone(1120, 0.014, 'triangle', 0.05, 1540);
     }
   }
 
   public playPowerSwitch(on: boolean): void {
     if (!this.settings.sfxEnabled) return;
     // Heavy mechanical slide-switch CLACK
-    this.playNoiseBurst(0.028, on ? 2900 : 2100, 'bandpass', 0.25, 0, 2.6);
-    this.playTone(on ? 460 : 350, 0.032, 'triangle', 0.15, on ? 920 : 165);
-    this.playTone(125, 0.04, 'sine', 0.18, 62, 0.008);
+    this.playNoiseBurst(0.028, on ? 2900 : 2100, 'bandpass', 0.26, 0, 2.6);
+    this.playTone(on ? 460 : 350, 0.032, 'triangle', 0.16, on ? 920 : 165);
+    this.playTone(125, 0.04, 'sine', 0.19, 62, 0.008);
 
     if (on) {
-      // Brief warm capacitor charge hum swell leading into boot
-      this.playTone(105, 0.28, 'sine', 0.07, 230, 0.045);
-      this.playTone(210, 0.24, 'triangle', 0.03, 460, 0.055);
+      // Warm capacitor charge hum swell leading into 2-bit boot
+      this.playTone(105, 0.28, 'sine', 0.075, 230, 0.045);
+      this.playTone(210, 0.24, 'triangle', 0.035, 460, 0.055);
     } else {
-      // Brief capacitor discharge collapse sweep
-      this.playTone(340, 0.26, 'sine', 0.09, 44, 0.03);
+      // Soft power-down capacitor discharge tone
+      this.playTone(340, 0.28, 'sine', 0.095, 42, 0.025);
       this.playNoiseBurst(0.16, 950, 'lowpass', 0.06, 0.02, 1.2, 120);
     }
   }
@@ -347,14 +403,12 @@ export class PocketAudioEngine implements AudioSynth {
 
   public playCartFrictionTick(): void {
     if (!this.settings.sfxEnabled) return;
-    // Subtle textured ABS plastic guide-rail scrape during manual drag
-    this.playNoiseBurst(0.04, 1550, 'bandpass', 0.055, 0, 1.8, 1250);
+    this.playNoiseBurst(0.04, 1550, 'bandpass', 0.06, 0, 1.8, 1250);
   }
 
   public playCartEject(): void {
     if (!this.settings.sfxEnabled) return;
-    // Mechanical unlatch click + textured plastic friction slide upward out the top
-    this.playNoiseBurst(0.024, 3100, 'bandpass', 0.19, 0, 2.6);
+    this.playNoiseBurst(0.024, 3100, 'bandpass', 0.2, 0, 2.6);
     this.playTone(620, 0.026, 'triangle', 0.1, 310);
     this.playNoiseBurst(0.18, 1200, 'bandpass', 0.14, 0.03, 1.5, 2100);
     this.playTone(210, 0.15, 'triangle', 0.06, 480, 0.035);
@@ -362,25 +416,21 @@ export class PocketAudioEngine implements AudioSynth {
 
   public playCartInsert(): void {
     if (!this.settings.sfxEnabled) return;
-    // Stage 1: Textured plastic friction slide down the top channel
     this.playNoiseBurst(0.15, 1650, 'bandpass', 0.13, 0, 1.5, 920);
     this.playTone(340, 0.12, 'triangle', 0.055, 160, 0);
-    // Stage 2: Solid mechanical "KA-CHUNK" seating lock into 32-pin connector
-    // "KA-" latch pre-click
-    this.playNoiseBurst(0.022, 2700, 'bandpass', 0.2, 0.135, 2.8);
+    this.playNoiseBurst(0.022, 2700, 'bandpass', 0.21, 0.135, 2.8);
     this.playTone(540, 0.022, 'triangle', 0.12, 240, 0.135);
-    // "-CHUNK" deep resonant housing lock thump
     this.playNoiseBurst(0.055, 480, 'lowpass', 0.28, 0.165, 1.0);
     this.playTone(132, 0.11, 'sine', 0.3, 44, 0.165);
-    this.playNoiseBurst(0.018, 3600, 'bandpass', 0.18, 0.185, 3.2);
+    this.playNoiseBurst(0.018, 3600, 'bandpass', 0.19, 0.185, 3.2);
   }
 
   public playBootChime(): void {
     if (!this.settings.sfxEnabled) return;
-    // Classic 1989 2-note harmonic square-wave boot chime (B5 -> B6 + sparkle)
-    this.playTone(NOTE_FREQ.B5, 0.11, 'square', 0.16, undefined, 0);
-    this.playTone(NOTE_FREQ.B6, 0.48, 'square', 0.15, undefined, 0.11);
-    this.playTone(NOTE_FREQ.B6 * 1.5, 0.22, 'triangle', 0.06, undefined, 0.12);
+    // Original crisp rising two-tone harmonic 2-bit startup jingle (A5 -> E6 + octave sparkle)
+    this.playTone(NOTE_FREQ.A5, 0.11, 'square', 0.16, undefined, 0);
+    this.playTone(NOTE_FREQ.E6, 0.46, 'square', 0.15, undefined, 0.105);
+    this.playTone(NOTE_FREQ.E6 * 1.5, 0.22, 'triangle', 0.065, undefined, 0.115);
   }
 
   // --- 8-Bit Game Audio ---

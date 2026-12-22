@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { triggerHaptic, unlockHaptics } from '../engine/haptics';
 
 interface KnurledJogWheelProps {
   /** 'right' on Front faceplate, 'left' mirrored on Rear backplate */
@@ -69,6 +70,11 @@ export const KnurledJogWheel: React.FC<KnurledJogWheelProps> = ({
     } catch {
       // ignore synthetic events
     }
+
+    // Immediate synchronous haptic grab tick on pointerdown
+    unlockHaptics();
+    triggerHaptic('tick');
+
     startTimeRef.current = performance.now();
     lastYRef.current = e.clientY;
     totalMoveRef.current = 0;
@@ -88,13 +94,15 @@ export const KnurledJogWheel: React.FC<KnurledJogWheelProps> = ({
     // 1:1 visual knurl texture scroll synced directly to thumb movement
     onKnurlScroll(dy);
 
-    // Fire discrete mechanical detent ticks every 14px of vertical travel
+    // Fire discrete mechanical detent ticks + haptics every 14px of vertical travel
     while (detentAccumRef.current <= -DETENT_PX) {
       detentAccumRef.current += DETENT_PX;
+      triggerHaptic('tick');
       onJogTick(1); // Rolling UP -> +1
     }
     while (detentAccumRef.current >= DETENT_PX) {
       detentAccumRef.current -= DETENT_PX;
+      triggerHaptic('tick');
       onJogTick(-1); // Rolling DOWN -> -1
     }
   };
@@ -107,8 +115,9 @@ export const KnurledJogWheel: React.FC<KnurledJogWheelProps> = ({
 
     const elapsed = performance.now() - startTimeRef.current;
     if (elapsed < PRESS_MAX_DURATION_MS && totalMoveRef.current < PRESS_MAX_MOVE_PX) {
-      // Crisp inward metallic press (JOG_PRESS)
+      // Crisp inward metallic press (JOG_PRESS) with synchronous haptic pulse
       setDepressed(true);
+      triggerHaptic('medium');
       onJogPressStart?.();
       onJogPress();
       if (pressFlashTimerRef.current !== null) {
@@ -149,20 +158,25 @@ export const KnurledJogWheel: React.FC<KnurledJogWheelProps> = ({
       onKeyDown={(e) => {
         if (e.key === 'ArrowUp') {
           e.preventDefault();
+          unlockHaptics();
+          triggerHaptic('tick');
           onKnurlScroll(-DETENT_PX);
           onJogTick(1);
         } else if (e.key === 'ArrowDown') {
           e.preventDefault();
+          unlockHaptics();
+          triggerHaptic('tick');
           onKnurlScroll(DETENT_PX);
           onJogTick(-1);
         } else if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
+          unlockHaptics();
+          triggerHaptic('medium');
           onJogPressStart?.();
           onJogPress();
           window.setTimeout(() => onJogPressEnd?.(), 100);
         }
       }}
-      // Generous invisible touch hitbox (+14px inward/outward & vertical padding)
       className={`group cursor-ns-resize touch-none select-none py-[14px] ${
         isRight ? 'pr-[10px] pl-[14px]' : 'pr-[14px] pl-[10px]'
       } focus:outline-none ${className}`}
@@ -175,7 +189,7 @@ export const KnurledJogWheel: React.FC<KnurledJogWheelProps> = ({
             : 'justify-start rounded-r-[8px] border-l-0 pr-[4px] shadow-[inset_-4px_0_9px_rgba(0,0,0,0.95),inset_0_6px_10px_rgba(0,0,0,0.95),1px_0_0_rgba(255,255,255,0.16)]'
         }`}
       >
-        {/* Protruding Precision-Machined Brushed Steel Knurled Cylinder (protrudes ~3-4px) */}
+        {/* Protruding Precision-Machined Brushed Steel Knurled Cylinder */}
         <div
           style={{ transform: inwardShift }}
           className={`relative h-[58px] w-[19px] overflow-hidden border border-black/80 transition-transform duration-75 ${
@@ -188,19 +202,12 @@ export const KnurledJogWheel: React.FC<KnurledJogWheelProps> = ({
                 : 'shadow-[2px_3px_7px_rgba(0,0,0,0.85),-2px_0_4px_rgba(0,0,0,0.55)]'
           }`}
         >
-          {/* Base Brushed Anodized Metallic Cylinder Core */}
           <div className="jog-metal-cylinder absolute inset-0" />
-
-          {/* Diamond-Knurled Machined Texture Scrolling 1:1 with Thumb Drag */}
           <div
             className="jog-knurl-pattern absolute inset-0"
             style={{ backgroundPositionY: `${knurlOffset}px` }}
           />
-
-          {/* Cylindrical Top/Bottom Ambient Shadow & Specular Metallic Crown Highlight */}
           <div className="jog-cylinder-shading pointer-events-none absolute inset-0" />
-
-          {/* Crisp Machined Chamfer Side Rim */}
           <div
             className={`pointer-events-none absolute inset-y-0 w-[2px] bg-white/25 ${
               isRight ? 'right-0' : 'left-0'

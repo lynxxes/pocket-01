@@ -1,107 +1,135 @@
 /**
- * Cross-platform tactile haptic engine for POCKET-01.
- * - iOS / Safari (including standalone PWA): programmatically toggles a hidden
- *   <input type="checkbox" switch> inside a <label> on synchronous user gestures
- *   to invoke native iOS Taptic Engine feedback.
- * - Android & other browsers: uses navigator.vibrate() with crisp press/release pulses.
+ * Bulletproof cross-platform tactile haptic engine for POCKET-01.
+ *
+ * - iOS / Safari & Standalone PWAs: injects a persistent
+ *   <input type="checkbox" switch id="haptic-switch"> paired with
+ *   <label for="haptic-switch" id="haptic-label"> styled with
+ *   position: fixed; opacity: 0; pointer-events: none; width: 1px; height: 1px;
+ *   (NEVER display: none or visibility: hidden) and invokes label.click()
+ *   synchronously inside pointerdown / touchend / detent handlers to trigger
+ *   native iOS Taptic Engine feedback.
+ * - Android & other browsers: triggers navigator.vibrate() with crisp pulses
+ *   (12ms for button presses, 8ms for jog wheel detents, 5ms for soft release).
  */
 
-class DualHapticEngine {
-  private iosLabel: HTMLLabelElement | null = null;
-  private iosInput: HTMLInputElement | null = null;
-  private isIOS = false;
-  private unlocked = false;
+export type HapticStyle = 'tick' | 'light' | 'medium' | 'heavy' | 'release';
 
-  constructor() {
-    if (typeof window !== 'undefined' && typeof navigator !== 'undefined') {
-      const ua = navigator.userAgent || '';
-      const touchMac = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
-      this.isIOS = /iPad|iPhone|iPod/.test(ua) || touchMac;
-    }
-  }
+const SWITCH_ID = 'haptic-switch';
+const LABEL_ID = 'haptic-label';
 
-  private ensureIOSSwitch(): void {
-    if (this.iosLabel || typeof document === 'undefined') return;
-    const label = document.createElement('label');
-    label.setAttribute('aria-hidden', 'true');
-    label.style.position = 'fixed';
-    label.style.top = '-9999px';
-    label.style.left = '-9999px';
-    label.style.width = '1px';
-    label.style.height = '1px';
-    label.style.opacity = '0.001';
-    label.style.pointerEvents = 'none';
+let hasUserGesture = false;
 
-    const input = document.createElement('input');
-    input.type = 'checkbox';
-    input.setAttribute('switch', '');
-    input.tabIndex = -1;
+function detectIOS(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const touchMac = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+  return /iPad|iPhone|iPod/.test(ua) || touchMac;
+}
 
-    label.appendChild(input);
-    document.body.appendChild(label);
-    this.iosLabel = label;
-    this.iosInput = input;
-  }
+const IS_IOS = detectIOS();
 
-  private triggerIOSTaptic(): void {
-    this.ensureIOSSwitch();
-    if (!this.iosLabel) return;
-    try {
-      this.iosLabel.click();
-    } catch {
-      // ignore restricted environments
-    }
-  }
+export function ensureHapticBridge(): void {
+  if (typeof document === 'undefined' || !document.body) return;
+  if (document.getElementById(SWITCH_ID) && document.getElementById(LABEL_ID)) return;
 
-  public unlock(): void {
-    this.unlocked = true;
-    if (this.isIOS) {
-      this.ensureIOSSwitch();
-    }
-  }
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.id = SWITCH_ID;
+  input.setAttribute('switch', '');
+  input.setAttribute('aria-hidden', 'true');
+  input.tabIndex = -1;
+  Object.assign(input.style, {
+    position: 'fixed',
+    top: '0px',
+    left: '0px',
+    opacity: '0',
+    pointerEvents: 'none',
+    width: '1px',
+    height: '1px',
+    margin: '0',
+    padding: '0',
+    zIndex: '-1',
+  });
 
-  /** Trigger on tactile press-down */
-  public press(): void {
-    if (!this.unlocked) return;
-    if (this.isIOS) {
-      this.triggerIOSTaptic();
-      return;
-    }
-    try {
-      navigator.vibrate?.(12);
-    } catch {
-      // ignore unsupported
-    }
-  }
+  const label = document.createElement('label');
+  label.id = LABEL_ID;
+  label.htmlFor = SWITCH_ID;
+  label.setAttribute('aria-hidden', 'true');
+  Object.assign(label.style, {
+    position: 'fixed',
+    top: '0px',
+    left: '0px',
+    opacity: '0',
+    pointerEvents: 'none',
+    width: '1px',
+    height: '1px',
+    margin: '0',
+    padding: '0',
+    zIndex: '-1',
+  });
 
-  /** Trigger on tactile release-up */
-  public release(): void {
-    if (!this.unlocked) return;
-    if (this.isIOS) {
-      // Subtle single switch toggle on release for iOS Taptic rebound
-      this.triggerIOSTaptic();
-      return;
-    }
-    try {
-      navigator.vibrate?.(5);
-    } catch {
-      // ignore unsupported
-    }
-  }
+  document.body.appendChild(input);
+  document.body.appendChild(label);
+}
 
-  /** Trigger custom pattern (e.g., cartridge ka-chunk lock or game impact) */
-  public pulse(pattern: number | number[]): void {
-    if (!this.unlocked) return;
-    if (this.isIOS) {
-      this.triggerIOSTaptic();
-      return;
-    }
-    try {
-      navigator.vibrate?.(pattern);
-    } catch {
-      // ignore unsupported
-    }
+export function unlockHaptics(): void {
+  hasUserGesture = true;
+  ensureHapticBridge();
+}
+
+function vibrateDurationFor(style: HapticStyle | number | number[]): number | number[] {
+  if (typeof style === 'number' || Array.isArray(style)) return style;
+  switch (style) {
+    case 'tick':
+      return 8;
+    case 'release':
+      return 5;
+    case 'light':
+      return 8;
+    case 'medium':
+      return 12;
+    case 'heavy':
+      return [14, 18, 10];
   }
 }
 
-export const hapticEngine = new DualHapticEngine();
+/**
+ * Synchronous cross-platform haptic trigger.
+ * Call directly inside pointerdown / touchend / detent / click handlers.
+ */
+export function triggerHaptic(style: HapticStyle | number | number[] = 'medium'): void {
+  ensureHapticBridge();
+
+  // iOS Safari / Standalone PWA native Taptic Engine via switch checkbox label click
+  if (IS_IOS) {
+    const label = document.getElementById(LABEL_ID);
+    if (label) {
+      try {
+        label.click();
+      } catch {
+        // ignore restricted environments
+      }
+    }
+    return;
+  }
+
+  // Android / other platforms via Vibration API (guarded behind gesture so desktop Chromium never warns on wheel)
+  if (!hasUserGesture) return;
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(vibrateDurationFor(style));
+    }
+  } catch {
+    // ignore unsupported
+  }
+}
+
+export const hapticEngine = {
+  unlock: unlockHaptics,
+  trigger: triggerHaptic,
+  press: () => triggerHaptic('medium'),
+  release: () => triggerHaptic('release'),
+  tick: () => triggerHaptic('tick'),
+  heavy: () => triggerHaptic('heavy'),
+  pulse: (pattern: number | number[]) => triggerHaptic(pattern),
+};
