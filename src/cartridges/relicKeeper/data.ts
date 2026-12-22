@@ -1,3 +1,7 @@
+import type { TileKind } from './sprites';
+
+export type BossAbility = 'none' | 'petrify' | 'curse' | 'vault_crush';
+
 export interface EnemyTemplate {
   id: string;
   name: string;
@@ -8,6 +12,11 @@ export interface EnemyTemplate {
   xpReward: number;
   goldReward: number;
   shardReward: number;
+  weakness: TileKind;
+  weaknessLabel: string;
+  ability: BossAbility;
+  traitDesc: string;
+  isBoss?: boolean;
 }
 
 export const ENEMY_ROSTER: EnemyTemplate[] = [
@@ -21,6 +30,10 @@ export const ENEMY_ROSTER: EnemyTemplate[] = [
     xpReward: 18,
     goldReward: 14,
     shardReward: 2,
+    weakness: 0,
+    weaknessLabel: 'BLADE +35%',
+    ability: 'none',
+    traitDesc: 'OOZING VAULT PEST',
   },
   {
     id: 'wraith',
@@ -32,6 +45,10 @@ export const ENEMY_ROSTER: EnemyTemplate[] = [
     xpReward: 26,
     goldReward: 20,
     shardReward: 3,
+    weakness: 4,
+    weaknessLabel: 'TOME +40%',
+    ability: 'curse',
+    traitDesc: 'WHISPERS BOARD CURSES',
   },
   {
     id: 'golem',
@@ -43,6 +60,10 @@ export const ENEMY_ROSTER: EnemyTemplate[] = [
     xpReward: 36,
     goldReward: 28,
     shardReward: 4,
+    weakness: 0,
+    weaknessLabel: 'BLADE +35%',
+    ability: 'petrify',
+    traitDesc: 'LOCKS TILES IN STONE',
   },
   {
     id: 'mimic',
@@ -54,6 +75,10 @@ export const ENEMY_ROSTER: EnemyTemplate[] = [
     xpReward: 46,
     goldReward: 42,
     shardReward: 5,
+    weakness: 3,
+    weaknessLabel: 'RELIC +40%',
+    ability: 'curse',
+    traitDesc: 'GREEDY CURSED CHEST',
   },
   {
     id: 'gargoyle',
@@ -65,6 +90,10 @@ export const ENEMY_ROSTER: EnemyTemplate[] = [
     xpReward: 58,
     goldReward: 50,
     shardReward: 6,
+    weakness: 0,
+    weaknessLabel: 'BLADE +35%',
+    ability: 'petrify',
+    traitDesc: 'STONE-WINGED SENTRY',
   },
   {
     id: 'knight',
@@ -76,17 +105,77 @@ export const ENEMY_ROSTER: EnemyTemplate[] = [
     xpReward: 74,
     goldReward: 64,
     shardReward: 8,
+    weakness: 4,
+    weaknessLabel: 'TOME +40%',
+    ability: 'curse',
+    traitDesc: 'HEAVY ARMORED DUELIST',
   },
   {
     id: 'sentinel',
     name: 'ANCIENT SENTINEL',
     spriteKey: 'sentinel',
-    baseHp: 124,
-    baseAtk: 18,
+    baseHp: 118,
+    baseAtk: 17,
     attackTurns: 3,
-    xpReward: 105,
-    goldReward: 90,
-    shardReward: 12,
+    xpReward: 95,
+    goldReward: 82,
+    shardReward: 10,
+    weakness: 3,
+    weaknessLabel: 'RELIC +40%',
+    ability: 'petrify',
+    traitDesc: 'RELIC VAULT GUARDIAN',
+  },
+];
+
+// Named Boss Encounters appearing on every 5th floor (Floor 5, 10, 15, ...)
+export const BOSS_ROSTER: EnemyTemplate[] = [
+  {
+    id: 'boss-malakor',
+    name: 'WARDEN MALAKOR',
+    spriteKey: 'boss_malakor',
+    baseHp: 98,
+    baseAtk: 13,
+    attackTurns: 3,
+    xpReward: 95,
+    goldReward: 85,
+    shardReward: 10,
+    weakness: 0,
+    weaknessLabel: 'BLADE +35%',
+    ability: 'petrify',
+    traitDesc: 'PETRIFY: STONE-LOCKS 2',
+    isBoss: true,
+  },
+  {
+    id: 'boss-curator',
+    name: 'THE ASH CURATOR',
+    spriteKey: 'boss_curator',
+    baseHp: 145,
+    baseAtk: 16,
+    attackTurns: 3,
+    xpReward: 140,
+    goldReward: 120,
+    shardReward: 14,
+    weakness: 4,
+    weaknessLabel: 'TOME +40%',
+    ability: 'curse',
+    traitDesc: 'HEX SEAL: CURSES 2',
+    isBoss: true,
+  },
+  {
+    id: 'boss-sovereign',
+    name: 'OBSIDIAN KING',
+    spriteKey: 'boss_sovereign',
+    baseHp: 195,
+    baseAtk: 20,
+    attackTurns: 3,
+    xpReward: 210,
+    goldReward: 170,
+    shardReward: 18,
+    weakness: 3,
+    weaknessLabel: 'RELIC +40%',
+    ability: 'vault_crush',
+    traitDesc: 'CRUSH: STONE + CURSE',
+    isBoss: true,
   },
 ];
 
@@ -258,7 +347,6 @@ export interface RoomCollectible {
   lore: string;
 }
 
-// 12 Progressive Shaded 2-Bit Collectibles placed across the Curator's Room diorama
 export const CURATOR_COLLECTIBLES: RoomCollectible[] = [
   {
     id: 'anvil',
