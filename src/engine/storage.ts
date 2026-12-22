@@ -12,6 +12,8 @@ export const DEFAULT_CONSOLE_CONFIG: ConsoleConfig = {
   themeId: DEFAULT_THEME_ID,
   activeCartId: 'aa-001-relic-keeper',
   displayContrast: 0,
+  pixelGridEnabled: true,
+  hapticsEnabled: true,
   audio: {
     masterVolume: 0.76,
     bgmVolume: 0.78,
@@ -127,6 +129,10 @@ function normalizeConfig(raw: Record<string, unknown> | null): ConsoleConfig {
     themeId: candidateThemeId,
     activeCartId,
     displayContrast,
+    pixelGridEnabled:
+      typeof raw.pixelGridEnabled === 'boolean' ? raw.pixelGridEnabled : true,
+    hapticsEnabled:
+      typeof raw.hapticsEnabled === 'boolean' ? raw.hapticsEnabled : true,
     audio: {
       ...DEFAULT_CONSOLE_CONFIG.audio,
       ...rawAudio,

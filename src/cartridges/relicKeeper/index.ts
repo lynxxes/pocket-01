@@ -66,7 +66,15 @@ import {
   type TileKind,
 } from './sprites';
 
-type ScreenMode = 'title' | 'map' | 'cutscene' | 'expedition' | 'gear' | 'room' | 'credits';
+type ScreenMode =
+  | 'title'
+  | 'map'
+  | 'cutscene'
+  | 'expedition'
+  | 'pause'
+  | 'gear'
+  | 'room'
+  | 'credits';
 type BoardState = 'idle' | 'swapping' | 'reverting' | 'flashing' | 'falling' | 'shuffling';
 type TacticalTab = 'status' | 'inspect' | 'skill-tonic' | 'skill-shatter';
 
@@ -128,6 +136,8 @@ export class RelicKeeperCartridge implements Cartridge {
 
   private mode: ScreenMode = 'title';
   private titleIndex = 0;
+  private pauseCursor = 0;
+  private gearReturnMode: 'map' | 'expedition' | 'title' = 'map';
   private elapsed = 0;
 
   // World Map State
@@ -589,10 +599,42 @@ export class RelicKeeperCartridge implements Cartridge {
         return;
       }
       this.updateExpedition(dt, input);
+    } else if (this.mode === 'pause') {
+      this.updatePause(input);
     } else if (this.mode === 'gear') {
       this.updateGear(input);
     } else if (this.mode === 'room') {
       this.updateRoom(input);
+    }
+  }
+
+  private updatePause(input: InputState): void {
+    const count = 5;
+    if (input.justPressed.up || input.jogDelta > 0) {
+      this.pauseCursor = (this.pauseCursor + count - 1) % count;
+      this.ctx?.audio.playMoveCursor();
+    } else if (input.justPressed.down || input.jogDelta < 0) {
+      this.pauseCursor = (this.pauseCursor + 1) % count;
+      this.ctx?.audio.playMoveCursor();
+    } else if (input.justPressed.b || input.justPressed.start) {
+      this.ctx?.audio.playCancel();
+      this.mode = 'expedition';
+    } else if (input.justPressed.a || input.jogPressed) {
+      this.ctx?.audio.playSelect();
+      if (this.pauseCursor === 0) {
+        this.mode = 'expedition';
+      } else if (this.pauseCursor === 1) {
+        this.gearReturnMode = 'expedition';
+        this.mode = 'gear';
+        this.gearToast = null;
+      } else if (this.pauseCursor === 2) {
+        this.openCuratorRoom();
+      } else if (this.pauseCursor === 3) {
+        this.openWorldMap();
+      } else {
+        this.mode = 'title';
+        this.ctx?.audio.startBgm('title', 'normal');
+      }
     }
   }
 
@@ -626,6 +668,7 @@ export class RelicKeeperCartridge implements Cartridge {
       } else if (picked.id === 'room') {
         this.openCuratorRoom();
       } else if (picked.id === 'gear') {
+        this.gearReturnMode = 'title';
         this.mode = 'gear';
         this.gearToast = null;
       }
@@ -650,6 +693,7 @@ export class RelicKeeperCartridge implements Cartridge {
 
     if (input.justPressed.select) {
       this.ctx?.audio.playSelect();
+      this.gearReturnMode = 'map';
       this.mode = 'gear';
       this.gearToast = null;
       return;
@@ -716,23 +760,28 @@ export class RelicKeeperCartridge implements Cartridge {
       input.justPressed.select ||
       input.justPressed.start ||
       input.jogDelta !== 0 ||
-      input.jogPressed ||
-      input.tap !== null;
+      input.jogPressed;
 
     if (anyInput) {
       this.resetIdleHint();
     }
 
+    // START opens in-LCD Pause / Camp Menu cleanly
     if (input.justPressed.start) {
-      this.ctx?.audio.playCancel();
-      this.openWorldMap();
+      this.ctx?.audio.playSelect();
+      this.pauseCursor = 0;
+      this.mode = 'pause';
       return;
     }
 
+    // SELECT toggles Quick-Info / Enemy Intel panel cleanly in battle
     if (input.justPressed.select) {
-      this.ctx?.audio.playSelect();
-      this.mode = 'gear';
-      this.gearToast = null;
+      this.tacticalTabIndex = this.tacticalTabIndex === 1 ? 0 : 1;
+      this.battleLog =
+        this.tacticalTabIndex === 1
+          ? `WEAK: ${this.enemyWeaknessLabel}`
+          : `ATK IN ${this.enemyTurnCountdown} // DMG ${this.enemyAtk}`;
+      this.ctx?.audio.playMoveCursor();
       return;
     }
 
@@ -918,25 +967,6 @@ export class RelicKeeperCartridge implements Cartridge {
     this.idleTimer += dt;
     if (this.idleTimer >= IDLE_HINT_DELAY_SEC && !this.hintPair) {
       this.hintPair = findValidMovePair(this.grid);
-    }
-
-    if (input.tap) {
-      const { x, y } = input.tap;
-      if (
-        x >= BOARD_X &&
-        x < BOARD_X + GRID_SIZE * CELL_SIZE &&
-        y >= BOARD_Y &&
-        y < BOARD_Y + GRID_SIZE * CELL_SIZE
-      ) {
-        const tc = Math.floor((x - BOARD_X) / CELL_SIZE);
-        const tr = Math.floor((y - BOARD_Y) / CELL_SIZE);
-        this.handleTileActivate(tr, tc);
-        return;
-      }
-      if (x >= 134 && y >= 134 && y <= 156 && this.relicCharge >= 100) {
-        this.triggerRelicBurst();
-        return;
-      }
     }
 
     if (input.justPressed.up) {
@@ -1525,8 +1555,8 @@ export class RelicKeeperCartridge implements Cartridge {
             this.selectedCell = null;
             this.spawnEncounterForCurrentStage();
             this.seedInitialRealmHazards();
-            // Seamless boss percussion layering!
-            this.ctx?.audio.startBgm(realm.bgmTrack, this.musicIntensityForCurrentCombat());
+            // Dedicated 16-bit Boss Battle Theme via console audio bus!
+            this.ctx?.audio.playBossTheme(this.save.act === 2 ? 'blight' : 'warden');
           },
         );
         this.mode = 'cutscene';
@@ -1534,6 +1564,7 @@ export class RelicKeeperCartridge implements Cartridge {
       }
 
       // Stage 2 Defeated -> REALM WARDEN / BLIGHT BOSS VICTORY!
+      this.ctx?.audio.playVictoryFanfare();
       this.handleRealmBossDefeated(realm);
       return;
     }
@@ -1735,7 +1766,13 @@ export class RelicKeeperCartridge implements Cartridge {
       }
     } else if (input.justPressed.b || input.justPressed.select || input.justPressed.start) {
       this.ctx?.audio.playCancel();
-      this.openWorldMap();
+      if (this.gearReturnMode === 'expedition') {
+        this.mode = 'expedition';
+      } else if (this.gearReturnMode === 'title') {
+        this.mode = 'title';
+      } else {
+        this.openWorldMap();
+      }
     }
   }
 
@@ -1773,11 +1810,55 @@ export class RelicKeeperCartridge implements Cartridge {
       this.renderCredits(ctx, palette);
     } else if (this.mode === 'expedition') {
       this.renderExpedition(ctx, palette);
+    } else if (this.mode === 'pause') {
+      this.renderExpedition(ctx, palette);
+      this.renderPause(ctx, palette);
     } else if (this.mode === 'gear') {
       this.renderGear(ctx, palette);
     } else if (this.mode === 'room') {
       renderCuratorRoom(ctx, palette, this.save, this.roomIndex, this.elapsed, this.roomToast);
     }
+  }
+
+  private renderPause(ctx: CanvasRenderingContext2D, palette: Palette2Bit): void {
+    drawDitherRect(ctx, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, palette, 2, 3);
+    drawBox(ctx, 42, 22, SCREEN_WIDTH - 84, 114, palette, 0, 3, 2);
+    drawRect(ctx, 44, 24, SCREEN_WIDTH - 88, 13, palette, 3);
+    drawMiniText(ctx, 'CAMP // PAUSED', SCREEN_WIDTH / 2, 28, palette, 0, 'center');
+
+    const pauseItems = [
+      'RESUME BATTLE',
+      'FORGE & GEAR',
+      "CURATOR'S ROOM",
+      'WORLD MAP',
+      'TITLE SCREEN',
+    ];
+    pauseItems.forEach((label, idx) => {
+      const y = 43 + idx * 17;
+      const sel = idx === this.pauseCursor;
+      drawBox(ctx, 52, y, SCREEN_WIDTH - 104, 14, palette, sel ? 3 : 0, sel ? 3 : 2);
+      drawMiniText(
+        ctx,
+        sel ? `> ${label} <` : label,
+        SCREEN_WIDTH / 2,
+        y + 4,
+        palette,
+        sel ? 0 : 3,
+        'center',
+      );
+    });
+
+    // Dynamic 1-line micro-footer inside LCD
+    drawRect(ctx, 0, SCREEN_HEIGHT - 13, SCREEN_WIDTH, 13, palette, 3);
+    drawMiniText(
+      ctx,
+      'UP/DN/JOG:NAV  A:SELECT  B/STRT:RESUME',
+      SCREEN_WIDTH / 2,
+      SCREEN_HEIGHT - 9,
+      palette,
+      0,
+      'center',
+    );
   }
 
   private renderTitle(ctx: CanvasRenderingContext2D, palette: Palette2Bit): void {
@@ -1844,7 +1925,7 @@ export class RelicKeeperCartridge implements Cartridge {
 
     drawMiniText(
       ctx,
-      'D-PAD/JOG:MOVE  A:ENTER  SYS:AUDIO',
+      'D-PAD/JOG:MOVE  A:SELECT  SYS:OS',
       SCREEN_WIDTH / 2,
       SCREEN_HEIGHT - 16,
       palette,
@@ -2116,7 +2197,7 @@ export class RelicKeeperCartridge implements Cartridge {
     );
     drawMiniText(
       ctx,
-      this.save.act === 2 ? 'ACT II // JOG:TAC' : 'SEL:GEAR JOG:TAC',
+      this.save.act === 2 ? 'ACT2 STRT:PAUSE' : 'SEL:INFO STRT:PAUSE',
       SCREEN_WIDTH - 4,
       4,
       palette,

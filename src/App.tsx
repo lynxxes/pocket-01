@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CARTRIDGES, getCartridgeById } from './cartridges';
 import { PocketConsole } from './components/PocketConsole';
-import { SysOverlay } from './components/SysOverlay';
 import { audioEngine } from './engine/audio';
 import {
   BOOT_DURATION_SEC,
@@ -9,7 +8,13 @@ import {
   renderBootSequence,
   renderEmptySlotOS,
 } from './engine/bootSequence';
-import { ensureHapticBridge, hapticEngine, triggerHaptic, unlockHaptics } from './engine/haptics';
+import {
+  ensureHapticBridge,
+  hapticEngine,
+  setHapticsEnabled,
+  triggerHaptic,
+  unlockHaptics,
+} from './engine/haptics';
 import { drawBox, drawMiniText, drawRect } from './engine/pixelFont';
 import {
   DEFAULT_CONSOLE_CONFIG,
@@ -22,7 +27,15 @@ import {
   saveCartridgeSave,
   saveConsoleConfig,
 } from './engine/storage';
-import { UNIFIED_THEMES, getUnifiedTheme } from './engine/themes';
+import {
+  createSysOSState,
+  openSysOS,
+  renderSysOS,
+  setSysOSToast,
+  updateSysOS,
+  type SysOSState,
+} from './engine/sysOS';
+import { getUnifiedTheme } from './engine/themes';
 import {
   SCREEN_HEIGHT,
   SCREEN_WIDTH,
@@ -155,13 +168,20 @@ export const App: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   // Offscreen native 240x160 2-bit framebuffer
   const bufferCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  // Hidden file input strictly for .sav import triggered via physical A inside SYS OS -> SYSTEM
+  const savFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const configRef = useRef<ConsoleConfig>(config);
   const phaseRef = useRef<ConsolePhase>(phase);
   const powerRef = useRef<boolean>(powerOn);
   const sysOpenRef = useRef<boolean>(sysOpen);
   const flippedRef = useRef<boolean>(flipped);
-  const overlayOpenRef = useRef<boolean>(false);
+  const isFlippingRef = useRef<boolean>(isFlipping);
+  const storagePersistedRef = useRef<boolean | null>(storagePersisted);
+  const lastSavedAtRef = useRef<string | null>(lastSavedAt);
+
+  // On-LCD Built-In POCKET-01 // SYS OS State
+  const sysOSRef = useRef<SysOSState>(createSysOSState(DEFAULT_CONSOLE_CONFIG.themeId));
 
   const heldRef = useRef<Record<ButtonName, boolean>>(emptyButtonMap());
   const prevHeldRef = useRef<Record<ButtonName, boolean>>(emptyButtonMap());
@@ -175,7 +195,6 @@ export const App: React.FC = () => {
     right: false,
   });
 
-  const pendingTapRef = useRef<{ x: number; y: number } | null>(null);
   const pendingJogDeltaRef = useRef<number>(0);
   const pendingJogPressRef = useRef<boolean>(false);
   const contrastOsdTimerRef = useRef<number>(0);
@@ -194,7 +213,9 @@ export const App: React.FC = () => {
   powerRef.current = powerOn;
   sysOpenRef.current = sysOpen;
   flippedRef.current = flipped;
-  overlayOpenRef.current = sysOpen || flipped || isFlipping;
+  isFlippingRef.current = isFlipping;
+  storagePersistedRef.current = storagePersisted;
+  lastSavedAtRef.current = lastSavedAt;
 
   const haptics = useCallback((pattern: number | number[]) => {
     triggerHaptic(pattern);
@@ -264,10 +285,103 @@ export const App: React.FC = () => {
   const startBootSequence = useCallback(() => {
     bootElapsedRef.current = 0;
     bootChimePlayedRef.current = false;
+    sysOSRef.current.open = false;
+    setSysOpen(false);
     setPhase('booting');
     phaseRef.current = 'booting';
     audioEngine.stopBgm();
     audioEngine.playPowerThump();
+  }, []);
+
+  const closeSysOSMenu = useCallback(() => {
+    const os = sysOSRef.current;
+    // If exiting via SYS button while previewing a theme in THEMES submenu, revert unconfirmed preview
+    if (os.view === 'themes' && configRef.current.themeId !== os.themeOriginalId) {
+      const reverted: ConsoleConfig = { ...configRef.current, themeId: os.themeOriginalId };
+      setConfig(reverted);
+      configRef.current = reverted;
+    }
+    os.open = false;
+    setSysOpen(false);
+  }, []);
+
+  const toggleSysOSMenu = useCallback(() => {
+    if (!powerRef.current || phaseRef.current === 'off' || phaseRef.current === 'powering-off') {
+      return;
+    }
+    if (flippedRef.current) {
+      triggerFlip(false);
+    }
+    if (sysOSRef.current.open) {
+      closeSysOSMenu();
+    } else {
+      openSysOS(sysOSRef.current, configRef.current);
+      setSysOpen(true);
+    }
+  }, [closeSysOSMenu, triggerFlip]);
+
+  const handleExportSav = useCallback(async () => {
+    await persistActiveCart();
+    const cartSaves: Record<string, unknown> = {};
+    for (const cart of CARTRIDGES) {
+      if (cart.playable) {
+        const data =
+          mountedCartIdRef.current === cart.id
+            ? cart.serializeSave()
+            : await loadCartridgeSave(cart.id);
+        if (data) cartSaves[cart.id] = data;
+      }
+    }
+    const { blob, filename } = buildSavBlob(configRef.current, cartSaves);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }, [persistActiveCart]);
+
+  const handleImportSavFile = useCallback(
+    async (file: File) => {
+      try {
+        const parsed = await parseSavFile(file);
+        setConfig(parsed.config);
+        configRef.current = parsed.config;
+        setHapticsEnabled(parsed.config.hapticsEnabled);
+        audioEngine.setSettings(parsed.config.audio);
+        await saveConsoleConfig(parsed.config);
+
+        for (const [cartId, saveData] of Object.entries(parsed.cartSaves)) {
+          await saveCartridgeSave(cartId, saveData);
+        }
+
+        if (parsed.config.activeCartId && powerRef.current) {
+          await mountCartridge(parsed.config.activeCartId);
+          setPhase('running');
+          phaseRef.current = 'running';
+        }
+        audioEngine.playLevelUp();
+        setLastSavedAt('IMPORTED .SAV');
+        setSysOSToast(sysOSRef.current, 'IMPORTED .SAV OK!', 1.8);
+      } catch {
+        audioEngine.playInvalid();
+        setSysOSToast(sysOSRef.current, 'INVALID .SAV FILE', 1.8);
+      }
+    },
+    [mountCartridge],
+  );
+
+  const handleResetCartSave = useCallback(async () => {
+    const activeId = configRef.current.activeCartId;
+    if (!activeId) return;
+    await clearCartridgeSave(activeId);
+    const cart = getCartridgeById(activeId);
+    if (cart && mountedCartIdRef.current === activeId) {
+      cart.loadSave(null);
+    }
+    setLastSavedAt('WIPED');
   }, []);
 
   // Hydrate config, durable storage, haptic switch DOM bridge, and offscreen 240x160 buffer on mount
@@ -288,6 +402,7 @@ export const App: React.FC = () => {
       if (!alive) return;
       setConfig(loadedCfg);
       configRef.current = loadedCfg;
+      setHapticsEnabled(loadedCfg.hapticsEnabled);
       audioEngine.setSettings(loadedCfg.audio);
       setStoragePersisted(durable);
       setHydrated(true);
@@ -322,7 +437,7 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Zero-Latency Button Handler: ALWAYS fires mechanical Foley & haptics even while powered OFF!
+  // Zero-Latency Button Handler: ALWAYS fires dry mechanical Foley & haptics even while powered OFF!
   const handleButtonChange = useCallback((btn: ButtonName, pressed: boolean) => {
     unlockHaptics();
     audioEngine.unlock();
@@ -353,24 +468,10 @@ export const App: React.FC = () => {
     audioEngine.playJogTick(delta);
     triggerHaptic('tick');
 
-    // 1. SYS Menu: dial through the 20 curated Hardware Themes (works even when powered off!)
-    if (sysOpenRef.current) {
-      const idx = UNIFIED_THEMES.findIndex((t) => t.id === configRef.current.themeId);
-      const cur = idx >= 0 ? idx : 0;
-      const step = delta > 0 ? -1 : 1;
-      const nextIdx = (cur + step + UNIFIED_THEMES.length) % UNIFIED_THEMES.length;
-      const nextTheme = UNIFIED_THEMES[nextIdx];
-      const nextConfig: ConsoleConfig = { ...configRef.current, themeId: nextTheme.id };
-      setConfig(nextConfig);
-      configRef.current = nextConfig;
-      void saveConsoleConfig(nextConfig);
-      return;
-    }
+    // While powered OFF or flipped to rear bay, wheel still clicks physically but sends zero input to LCD
+    if (!powerRef.current || flippedRef.current || isFlippingRef.current) return;
 
-    // While powered OFF, wheel still clicks physically but sends zero input to the screen
-    if (!powerRef.current || flippedRef.current) return;
-
-    // 2. Hardware Contrast / Backlight Trick: holding SELECT while rolling jog wheel
+    // Hardware Contrast / Backlight Trick: holding SELECT while rolling jog wheel (works anywhere!)
     if (heldRef.current.select) {
       const nextLevel = Math.max(-4, Math.min(4, configRef.current.displayContrast + delta));
       if (nextLevel !== configRef.current.displayContrast) {
@@ -383,8 +484,8 @@ export const App: React.FC = () => {
       return;
     }
 
-    // 3. Running Cartridge: forward discrete detent ticks to active CartridgeAPI
-    if (phaseRef.current === 'running') {
+    // Forward discrete detent ticks to on-LCD SYS OS or running CartridgeAPI
+    if (sysOSRef.current.open || phaseRef.current === 'running') {
       pendingJogDeltaRef.current += delta;
     }
   }, []);
@@ -393,13 +494,12 @@ export const App: React.FC = () => {
     unlockHaptics();
     audioEngine.unlock();
 
-    if (sysOpenRef.current) {
-      setSysOpen(false);
+    if (!powerRef.current || flippedRef.current || isFlippingRef.current) return;
+
+    if (sysOSRef.current.open) {
+      pendingJogPressRef.current = true;
       return;
     }
-
-    // While powered OFF, wheel still clicks physically but sends zero input to the screen
-    if (!powerRef.current || flippedRef.current) return;
 
     if (phaseRef.current === 'empty-slot') {
       triggerFlip(true);
@@ -432,10 +532,10 @@ export const App: React.FC = () => {
         audioEngine.unlock();
         audioEngine.playButtonClick('sys');
         triggerHaptic('medium');
-        if (flipped) {
+        if (flippedRef.current) {
           triggerFlip(false);
         } else {
-          setSysOpen((v) => !v);
+          toggleSysOSMenu();
         }
         return;
       }
@@ -460,9 +560,9 @@ export const App: React.FC = () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [flipped, handleButtonChange, triggerFlip]);
+  }, [handleButtonChange, toggleSysOSMenu, triggerFlip]);
 
-  // Main 60fps Engine Loop with D-Pad Repeat, Jog Wheel Bus, Contrast OSD & Reflective LCD Optics
+  // Main 60fps Engine Loop with On-LCD SYS OS, D-Pad Repeat, Jog Wheel Bus & Reflective LCD Optics
   useEffect(() => {
     if (!hydrated) return;
     let rafId = 0;
@@ -475,6 +575,9 @@ export const App: React.FC = () => {
       if (contrastOsdTimerRef.current > 0) {
         contrastOsdTimerRef.current = Math.max(0, contrastOsdTimerRef.current - dt);
       }
+      if (volumeOsdTimerRef.current > 0) {
+        volumeOsdTimerRef.current = Math.max(0, volumeOsdTimerRef.current - dt);
+      }
 
       const justPressed = emptyButtonMap();
       const justReleased = emptyButtonMap();
@@ -486,8 +589,10 @@ export const App: React.FC = () => {
         prevHeldRef.current[b] = cur;
       }
 
-      // Tuned directional auto-repeat (only while powered ON and not in overlays)
-      if (powerRef.current && !overlayOpenRef.current) {
+      const rearBlocked = flippedRef.current || isFlippingRef.current;
+
+      // Tuned directional auto-repeat (works seamlessly in both SYS OS and cartridges!)
+      if (powerRef.current && !rearBlocked) {
         for (const dir of DPAD_BUTTONS as Array<'up' | 'down' | 'left' | 'right'>) {
           if (heldRef.current[dir]) {
             if (!justPressed[dir]) {
@@ -496,7 +601,7 @@ export const App: React.FC = () => {
                 ? REPEAT_INTERVAL_SEC
                 : REPEAT_INITIAL_DELAY_SEC;
               if (repeatTimersRef.current[dir] >= threshold) {
-                repeatTimersRef.current[dir] -= threshold;
+                repeatTimersRef.current[dir] = 0;
                 repeatStageRef.current[dir] = true;
                 justPressed[dir] = true;
               }
@@ -508,14 +613,51 @@ export const App: React.FC = () => {
         }
       }
 
-      const tap = pendingTapRef.current;
-      pendingTapRef.current = null;
-
       const jogDelta = pendingJogDeltaRef.current;
       pendingJogDeltaRef.current = 0;
 
       const jogPressed = pendingJogPressRef.current;
       pendingJogPressRef.current = false;
+
+      // Hardware chord: SELECT + START toggles the built-in on-LCD SYS OS BIOS menu!
+      if (
+        powerRef.current &&
+        !rearBlocked &&
+        phaseRef.current !== 'booting' &&
+        phaseRef.current !== 'powering-off' &&
+        ((heldRef.current.select && justPressed.start) ||
+          (heldRef.current.start && justPressed.select))
+      ) {
+        toggleSysOSMenu();
+        justPressed.select = false;
+        justPressed.start = false;
+      }
+
+      // Hardware shortcut: holding SELECT + D-Pad UP/DOWN adjusts Music Volume cleanly
+      if (
+        powerRef.current &&
+        !rearBlocked &&
+        !sysOSRef.current.open &&
+        heldRef.current.select &&
+        (justPressed.up || justPressed.down)
+      ) {
+        const delta = justPressed.up ? 0.1 : -0.1;
+        const curVol = configRef.current.audio.bgmVolume ?? 0.78;
+        const nextVol = Math.round(Math.max(0, Math.min(1, curVol + delta)) * 10) / 10;
+        const nextAudio: AudioSettings = {
+          ...configRef.current.audio,
+          bgmEnabled: nextVol > 0 ? true : configRef.current.audio.bgmEnabled,
+          bgmVolume: nextVol,
+        };
+        const nextCfg: ConsoleConfig = { ...configRef.current, audio: nextAudio };
+        setConfig(nextCfg);
+        configRef.current = nextCfg;
+        audioEngine.setSettings(nextAudio);
+        void saveConsoleConfig(nextCfg);
+        volumeOsdTimerRef.current = 1.65;
+        justPressed.up = false;
+        justPressed.down = false;
+      }
 
       const outCanvas = canvasRef.current;
       const outCtx = outCanvas?.getContext('2d');
@@ -528,35 +670,6 @@ export const App: React.FC = () => {
       if (outCtx && bufCtx && (powerRef.current || currentPhase === 'powering-off')) {
         bufCtx.imageSmoothingEnabled = false;
         outCtx.imageSmoothingEnabled = false;
-
-        if (volumeOsdTimerRef.current > 0) {
-          volumeOsdTimerRef.current = Math.max(0, volumeOsdTimerRef.current - dt);
-        }
-
-        // Hardware shortcut: holding SELECT + D-Pad UP/DOWN adjusts Music Volume cleanly
-        if (
-          !overlayOpenRef.current &&
-          powerRef.current &&
-          heldRef.current.select &&
-          (justPressed.up || justPressed.down)
-        ) {
-          const delta = justPressed.up ? 0.1 : -0.1;
-          const curVol = configRef.current.audio.bgmVolume ?? 0.78;
-          const nextVol = Math.round(Math.max(0, Math.min(1, curVol + delta)) * 10) / 10;
-          const nextAudio: AudioSettings = {
-            ...configRef.current.audio,
-            bgmEnabled: nextVol > 0 ? true : configRef.current.audio.bgmEnabled,
-            bgmVolume: nextVol,
-          };
-          const nextCfg: ConsoleConfig = { ...configRef.current, audio: nextAudio };
-          setConfig(nextCfg);
-          configRef.current = nextCfg;
-          audioEngine.setSettings(nextAudio);
-          void saveConsoleConfig(nextCfg);
-          volumeOsdTimerRef.current = 1.65;
-          justPressed.up = false;
-          justPressed.down = false;
-        }
 
         if (currentPhase === 'booting') {
           bootElapsedRef.current += dt;
@@ -579,23 +692,89 @@ export const App: React.FC = () => {
               phaseRef.current = 'empty-slot';
             }
           }
+        } else if (sysOSRef.current.open && currentPhase !== 'powering-off') {
+          // Built-In On-LCD POCKET-01 // SYS OS (pauses active cartridge cleanly in memory!)
+          const osInput: InputState = {
+            held: { ...heldRef.current },
+            justPressed,
+            justReleased,
+            jogDelta,
+            jogPressed,
+          };
+
+          if (!rearBlocked) {
+            updateSysOS(sysOSRef.current, dt, osInput, configRef.current, audioEngine, {
+              onPreviewTheme: (themeId) => {
+                const previewCfg: ConsoleConfig = { ...configRef.current, themeId };
+                setConfig(previewCfg);
+                configRef.current = previewCfg;
+              },
+              onCommitConfig: (patch) => {
+                const nextCfg: ConsoleConfig = { ...configRef.current, ...patch };
+                if (patch.hapticsEnabled !== undefined) {
+                  setHapticsEnabled(patch.hapticsEnabled);
+                }
+                setConfig(nextCfg);
+                configRef.current = nextCfg;
+                void saveConsoleConfig(nextCfg);
+              },
+              onUpdateAudio: (patch) => {
+                const nextAudio: AudioSettings = { ...configRef.current.audio, ...patch };
+                const nextCfg: ConsoleConfig = { ...configRef.current, audio: nextAudio };
+                audioEngine.setSettings(nextAudio);
+                setConfig(nextCfg);
+                configRef.current = nextCfg;
+                void saveConsoleConfig(nextCfg);
+              },
+              onResumeGame: () => {
+                closeSysOSMenu();
+              },
+              onResetCartridge: () => {
+                closeSysOSMenu();
+                startBootSequence();
+              },
+              onFlipRearBay: () => {
+                closeSysOSMenu();
+                triggerFlip(true);
+              },
+              onExportSav: () => {
+                void handleExportSav();
+              },
+              onImportSav: () => {
+                savFileInputRef.current?.click();
+              },
+              onWipeSave: () => {
+                void handleResetCartSave();
+              },
+            });
+          }
+
+          const activeCart = getCartridgeById(configRef.current.activeCartId);
+          // Re-fetch live palette in case user just previewed a new theme on this frame!
+          const liveTheme = getUnifiedTheme(configRef.current.themeId);
+          renderSysOS(bufCtx, liveTheme.colors, sysOSRef.current, configRef.current, {
+            activeCartLabel: activeCart
+              ? `${activeCart.code} // ${activeCart.title}`
+              : 'EMPTY SLOT',
+            storagePersisted: storagePersistedRef.current,
+            lastSavedAt: lastSavedAtRef.current,
+          });
         } else if (currentPhase === 'empty-slot') {
           osTimeRef.current += dt;
-          if (!overlayOpenRef.current && (justPressed.a || justPressed.start || tap)) {
+          if (!rearBlocked && (justPressed.a || justPressed.start)) {
             triggerFlip(true);
           }
           renderEmptySlotOS(bufCtx, pal, osTimeRef.current);
         } else if (currentPhase === 'running') {
           const activeCart = getCartridgeById(configRef.current.activeCartId);
           if (activeCart && mountedCartIdRef.current === activeCart.id) {
-            if (!overlayOpenRef.current) {
+            if (!rearBlocked) {
               const input: InputState = {
                 held: { ...heldRef.current },
                 justPressed,
                 justReleased,
                 jogDelta,
                 jogPressed,
-                tap,
               };
               activeCart.update(dt, input);
             }
@@ -603,15 +782,23 @@ export const App: React.FC = () => {
           }
         }
 
+        const liveTheme = getUnifiedTheme(configRef.current.themeId);
+        const livePal = liveTheme.colors;
+
         if (volumeOsdTimerRef.current > 0 && currentPhase !== 'powering-off') {
           renderVolumeOSD(
             bufCtx,
-            pal,
+            livePal,
             configRef.current.audio.bgmVolume ?? 0.78,
             configRef.current.audio.bgmEnabled,
           );
         } else if (contrastOsdTimerRef.current > 0 && currentPhase !== 'powering-off') {
-          renderContrastOSD(bufCtx, pal, configRef.current.displayContrast, theme.isDarkEmissive);
+          renderContrastOSD(
+            bufCtx,
+            livePal,
+            configRef.current.displayContrast,
+            liveTheme.isDarkEmissive,
+          );
         }
 
         // Composite 240x160 buffer onto 480x320 optical canvas with 1px reflective LCD cast pixel shadow
@@ -619,12 +806,12 @@ export const App: React.FC = () => {
         const oh = outCanvas!.height;
         outCtx.globalCompositeOperation = 'source-over';
         outCtx.globalAlpha = 1;
-        outCtx.fillStyle = pal[0];
+        outCtx.fillStyle = livePal[0];
         outCtx.fillRect(0, 0, ow, oh);
 
-        const screenType = theme.screenTypeId;
+        const screenType = liveTheme.screenTypeId;
         const isReflective =
-          !theme.isDarkEmissive &&
+          !liveTheme.isDarkEmissive &&
           (screenType === 'dot-matrix' || screenType === 'matte-eink' || screenType === 'clean-tft');
 
         if (isReflective) {
@@ -641,7 +828,10 @@ export const App: React.FC = () => {
           outCtx.restore();
         } else {
           outCtx.drawImage(bufCanvas!, 0, 0, ow, oh);
-          if (theme.isDarkEmissive && (screenType === 'pocket-oled' || screenType === 'micro-crt')) {
+          if (
+            liveTheme.isDarkEmissive &&
+            (screenType === 'pocket-oled' || screenType === 'micro-crt')
+          ) {
             outCtx.save();
             outCtx.globalCompositeOperation = 'lighter';
             outCtx.globalAlpha = 0.08;
@@ -656,7 +846,16 @@ export const App: React.FC = () => {
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [hydrated, mountCartridge, triggerFlip]);
+  }, [
+    closeSysOSMenu,
+    handleExportSav,
+    handleResetCartSave,
+    hydrated,
+    mountCartridge,
+    startBootSequence,
+    toggleSysOSMenu,
+    triggerFlip,
+  ]);
 
   // --- Console Hardware Actions ---
 
@@ -675,11 +874,14 @@ export const App: React.FC = () => {
     if (turningOn) {
       setPowerOn(true);
       powerRef.current = true;
+      sysOSRef.current.open = false;
       setSysOpen(false);
       startBootSequence();
     } else {
       void persistActiveCart();
       audioEngine.stopBgm();
+      sysOSRef.current.open = false;
+      setSysOpen(false);
       setPhase('powering-off');
       phaseRef.current = 'powering-off';
       powerOffTimerRef.current = window.setTimeout(() => {
@@ -701,10 +903,7 @@ export const App: React.FC = () => {
     audioEngine.unlock();
     audioEngine.playButtonClick('sys');
     triggerHaptic('medium');
-    if (flipped) {
-      triggerFlip(false);
-    }
-    setSysOpen((prev) => !prev);
+    toggleSysOSMenu();
   };
 
   const handleFlipDevice = (toBack: boolean) => {
@@ -712,8 +911,8 @@ export const App: React.FC = () => {
     audioEngine.unlock();
     audioEngine.playButtonClick('sys');
     triggerHaptic('medium');
-    if (toBack) {
-      setSysOpen(false);
+    if (toBack && sysOSRef.current.open) {
+      closeSysOSMenu();
     }
     triggerFlip(toBack);
   };
@@ -777,95 +976,10 @@ export const App: React.FC = () => {
     swapTimerRef.current = window.setTimeout(() => {
       setCartAnim('idle');
       triggerFlip(false);
-      // Respect current power state: if already ON, cold-boot into new cart; if OFF, stay OFF ready to boot!
       if (powerRef.current) {
         startBootSequence();
       }
     }, 540);
-  };
-
-  const handleUpdateConfig = (patch: Partial<ConsoleConfig>) => {
-    unlockHaptics();
-    audioEngine.unlock();
-    audioEngine.playButtonClick('pill');
-    triggerHaptic('light');
-    const nextConfig: ConsoleConfig = { ...configRef.current, ...patch };
-    setConfig(nextConfig);
-    configRef.current = nextConfig;
-    void saveConsoleConfig(nextConfig);
-  };
-
-  const handleUpdateAudio = (patch: Partial<AudioSettings>) => {
-    unlockHaptics();
-    audioEngine.unlock();
-    const nextAudio: AudioSettings = { ...configRef.current.audio, ...patch };
-    const nextConfig: ConsoleConfig = { ...configRef.current, audio: nextAudio };
-    audioEngine.setSettings(nextAudio);
-    audioEngine.playButtonClick('pill');
-    triggerHaptic('light');
-    setConfig(nextConfig);
-    configRef.current = nextConfig;
-    void saveConsoleConfig(nextConfig);
-  };
-
-  const handleExportSav = async () => {
-    unlockHaptics();
-    triggerHaptic('medium');
-    await persistActiveCart();
-    const cartSaves: Record<string, unknown> = {};
-    for (const cart of CARTRIDGES) {
-      if (cart.playable) {
-        const data =
-          mountedCartIdRef.current === cart.id
-            ? cart.serializeSave()
-            : await loadCartridgeSave(cart.id);
-        if (data) cartSaves[cart.id] = data;
-      }
-    }
-    const { blob, filename } = buildSavBlob(configRef.current, cartSaves);
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    audioEngine.playSelect();
-  };
-
-  const handleImportSav = async (file: File) => {
-    const parsed = await parseSavFile(file);
-    setConfig(parsed.config);
-    configRef.current = parsed.config;
-    audioEngine.setSettings(parsed.config.audio);
-    await saveConsoleConfig(parsed.config);
-
-    for (const [cartId, saveData] of Object.entries(parsed.cartSaves)) {
-      await saveCartridgeSave(cartId, saveData);
-    }
-
-    if (parsed.config.activeCartId && powerRef.current) {
-      await mountCartridge(parsed.config.activeCartId);
-      setPhase('running');
-      phaseRef.current = 'running';
-    }
-    audioEngine.playLevelUp();
-    setLastSavedAt('IMPORTED .SAV');
-  };
-
-  const handleResetCartSave = async () => {
-    unlockHaptics();
-    triggerHaptic('heavy');
-    const activeId = configRef.current.activeCartId;
-    if (!activeId) return;
-    await clearCartridgeSave(activeId);
-    const cart = getCartridgeById(activeId);
-    if (cart && mountedCartIdRef.current === activeId) {
-      cart.loadSave(null);
-    }
-    audioEngine.playCancel();
-    setLastSavedAt('WIPED');
   };
 
   const theme = getUnifiedTheme(config.themeId);
@@ -876,6 +990,7 @@ export const App: React.FC = () => {
       <PocketConsole
         theme={theme}
         displayContrast={config.displayContrast}
+        pixelGridEnabled={config.pixelGridEnabled}
         powerOn={powerOn}
         phase={phase}
         cartridges={CARTRIDGES}
@@ -886,11 +1001,6 @@ export const App: React.FC = () => {
         pressedButtons={pressedButtons}
         canvasRef={canvasRef}
         onButtonChange={handleButtonChange}
-        onCanvasTap={(x, y) => {
-          unlockHaptics();
-          audioEngine.unlock();
-          pendingTapRef.current = { x, y };
-        }}
         onJogTick={onJogTick}
         onJogPress={onJogPress}
         onJogPressStart={handleJogPressStart}
@@ -904,21 +1014,19 @@ export const App: React.FC = () => {
         sysOpen={sysOpen}
       />
 
-      <SysOverlay
-        open={sysOpen}
-        config={config}
-        storagePersisted={storagePersisted}
-        lastSavedAt={lastSavedAt}
-        activeCartLabel={
-          activeCartridge ? `${activeCartridge.code} // ${activeCartridge.title}` : 'EMPTY SLOT'
-        }
-        onUpdateConfig={handleUpdateConfig}
-        onUpdateAudio={handleUpdateAudio}
-        onExportSav={() => void handleExportSav()}
-        onImportSav={handleImportSav}
-        onResetCartSave={() => void handleResetCartSave()}
-        onOpenCartDrawer={() => handleFlipDevice(true)}
-        onClose={() => setSysOpen(false)}
+      {/* Hidden native file chooser invoked strictly from on-LCD SYS OS -> SYSTEM -> IMPORT .SAV */}
+      <input
+        ref={savFileInputRef}
+        type="file"
+        accept=".sav,application/json"
+        className="hidden"
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) void handleImportSavFile(f);
+        }}
       />
     </>
   );

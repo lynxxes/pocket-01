@@ -174,7 +174,7 @@ export function updateCutscene(
   }
 
   const advancePressed =
-    input.justPressed.a || input.justPressed.b || input.jogPressed || Boolean(input.tap);
+    input.justPressed.a || input.justPressed.b || input.jogPressed;
 
   if (advancePressed) {
     if (cs.revealedChars < totalChars) {

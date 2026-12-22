@@ -105,7 +105,7 @@ export function renderEmptySlotOS(
   drawMiniText(ctx, 'NO CART', 120, 53 + bob, palette, 3, 'center');
 
   drawText(ctx, 'NO CARTRIDGE INSERTED', SCREEN_WIDTH / 2, 74, palette, 3, 1, 'center');
-  drawMiniText(ctx, 'TAP FLIP OR PRESS A TO LOAD', SCREEN_WIDTH / 2, 88, palette, 2, 'center');
+  drawMiniText(ctx, 'PRESS A/START OR FLIP REAR BAY', SCREEN_WIDTH / 2, 88, palette, 2, 'center');
 
   const pulse = Math.floor(timeSec * 2.5) % 2 === 0;
   drawBox(ctx, 38, 114, 164, 20, palette, pulse ? 3 : 1, 3);
@@ -120,5 +120,6 @@ export function renderEmptySlotOS(
     'center',
   );
 
-  drawMiniText(ctx, 'SYS: THEMES  |  A: REAR BAY', SCREEN_WIDTH / 2, 147, palette, 2, 'center');
+  drawRect(ctx, 0, SCREEN_HEIGHT - 13, SCREEN_WIDTH, 13, palette, 3);
+  drawMiniText(ctx, 'A/START:REAR BAY  SYS:BIOS OS', SCREEN_WIDTH / 2, SCREEN_HEIGHT - 9, palette, 0, 'center');
 }

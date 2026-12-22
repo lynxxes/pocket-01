@@ -632,6 +632,177 @@ const TRACKS: Record<BgmTrackId, MusicalTrack> = {
   },
 
   // --------------------------------------------------------------------------
+  // --------------------------------------------------------------------------
+  // BOSS BATTLE THEME 1: WARDEN BOSS (Act I — Dramatic, Tragic JRPG Boss Theme)
+  // Urgent staccato string ostinato, punchy FM bass, snare/timpani & soaring tragic lead
+  // Progression: Dm - Bb - C - Dm | Gm - Dm - Bb - A7 (64 steps)
+  // --------------------------------------------------------------------------
+  'boss-warden': {
+    stepSec: 0.132,
+    leadPatch: 'flute',
+    arpPatch: 'strings',
+    padPatch: 'strings',
+    lead: [
+      // Section A: Urgent heroic-tragic call
+      'D5', null, 'F5', 'A5', 'Bb5', null, 'A5', 'G5',
+      'F5', null, 'E5', 'D5', 'C5', null, 'D5', null,
+      'E5', null, 'G5', 'A5', 'G5', null, 'F5', 'E5',
+      'D5', null, 'A4', null, 'D5', null, null, null,
+      // Section B: Soaring Warden's desperate plea
+      'Bb5', null, 'A5', 'G5', 'G5', null, 'F5', 'E5',
+      'F5', null, 'A5', 'D6', 'A5', null, null, null,
+      'G5', null, 'F5', 'E5', 'D5', null, 'E5', 'F5',
+      'E5', null, 'Cs5', 'A4', 'E5', null, null, null,
+    ],
+    arp: [
+      // Driving 16-bit staccato string ostinato!
+      'D4', 'A4', 'D4', 'A4', 'F4', 'A4', 'D4', 'A4',
+      'Bb3', 'F4', 'Bb3', 'F4', 'D4', 'F4', 'Bb3', 'F4',
+      'C4', 'G4', 'C4', 'G4', 'E4', 'G4', 'C4', 'G4',
+      'D4', 'A4', 'F4', 'A4', 'D4', 'A4', 'E4', 'A4',
+      'G3', 'D4', 'G3', 'D4', 'Bb3', 'D4', 'G3', 'D4',
+      'D4', 'A4', 'D4', 'A4', 'F4', 'A4', 'D4', 'A4',
+      'Bb3', 'F4', 'Bb3', 'F4', 'D4', 'F4', 'Bb3', 'F4',
+      'A3', 'E4', 'Cs4', 'E4', 'A3', 'G4', 'E4', 'Cs4',
+    ],
+    chords: makeChords(64, {
+      0: ['D3', 'F3', 'A3'],
+      8: ['Bb2', 'D3', 'F3'],
+      16: ['C3', 'E3', 'G3'],
+      24: ['D3', 'F3', 'A3'],
+      32: ['G2', 'Bb2', 'D3'],
+      40: ['D3', 'F3', 'A3'],
+      48: ['Bb2', 'D3', 'F3'],
+      56: ['A2', 'Cs3', 'E3', 'G3'],
+    }),
+    bass: [
+      'D2', 'D2', null, 'A2', 'D2', 'D2', 'F2', 'A2',
+      'Bb1', 'Bb1', null, 'F2', 'Bb1', 'Bb1', 'D2', 'F2',
+      'C2', 'C2', null, 'G2', 'C2', 'C2', 'E2', 'G2',
+      'D2', 'D2', 'A2', 'D2', 'F2', null, 'E2', null,
+      'G2', 'G2', null, 'D2', 'G2', 'G2', 'Bb2', 'D2',
+      'D2', 'D2', null, 'A2', 'D2', 'D2', 'F2', 'A2',
+      'Bb1', 'Bb1', null, 'F2', 'Bb1', null, 'D2', 'F2',
+      'A2', 'A2', 'E2', 'A2', 'Cs2', null, 'A2', null,
+    ],
+    perc: makePerc(
+      'K.H.S.HKT.H.S.HKK.H.S.HKT.H.S.TSK.H.S.HKT.H.S.HKK.H.S.H.T.T.S.TS',
+    ),
+  },
+
+  // --------------------------------------------------------------------------
+  // BOSS BATTLE THEME 2: BLIGHT BOSS (Act II & Final Boss — Relentless Double-Time)
+  // Heavier, faster, darker E Phrygian / Diminished with brass/organ stabs & climactic B-bridge
+  // Progression: Em - F - G - F | Bb - A - F - B7 (64 steps)
+  // --------------------------------------------------------------------------
+  'boss-blight': {
+    stepSec: 0.118,
+    leadPatch: 'brass',
+    arpPatch: 'brass',
+    padPatch: 'strings',
+    lead: [
+      // Section A: Relentless dark brass/organ assault
+      'E5', 'E5', null, 'F5', 'E5', null, 'B4', 'E5',
+      'F5', null, 'G5', 'F5', 'E5', 'D5', 'C5', null,
+      'G5', 'G5', null, 'Ab5', 'G5', null, 'F5', 'E5',
+      'F5', null, 'E5', 'Ds5', 'E5', null, null, null,
+      // Section B: Climactic diminished/tritone bridge!
+      'Bb5', null, 'A5', 'G5', 'F5', null, 'E5', 'D5',
+      'A5', null, 'G5', 'F5', 'E5', null, 'C5', 'E5',
+      'F5', null, 'A5', 'C6', 'B5', null, 'A5', 'G5',
+      'Fs5', null, 'Ds5', 'B4', 'B5', null, null, null,
+    ],
+    arp: [
+      // Staccato minor-key organ/brass stabs
+      'E4', null, 'B4', 'E4', 'G4', null, 'B4', 'E4',
+      'F4', null, 'C5', 'F4', 'A4', null, 'C5', 'F4',
+      'G4', null, 'D5', 'G4', 'B4', null, 'D5', 'G4',
+      'F4', null, 'C5', 'E4', 'B4', null, 'Ds4', 'B4',
+      'Bb4', null, 'F5', 'Bb4', 'D5', null, 'F5', 'Bb4',
+      'A4', null, 'E5', 'A4', 'C5', null, 'E5', 'A4',
+      'F4', null, 'C5', 'F4', 'A4', null, 'C5', 'F4',
+      'B4', null, 'Fs5', 'Ds5', 'B4', 'Ds5', 'Fs5', 'B5',
+    ],
+    chords: makeChords(64, {
+      0: ['E3', 'G3', 'B3'],
+      8: ['F3', 'A3', 'C4'],
+      16: ['G3', 'B3', 'D4'],
+      24: ['F3', 'A3', 'B3'],
+      32: ['Bb2', 'D3', 'F3'],
+      40: ['A2', 'C3', 'E3'],
+      48: ['F2', 'A2', 'C3'],
+      56: ['B2', 'Ds3', 'Fs3', 'A3'],
+    }),
+    bass: [
+      'E2', 'E2', 'B2', 'E2', 'E2', 'G2', 'B2', 'E2',
+      'F2', 'F2', 'C3', 'F2', 'F2', 'A2', 'C3', 'F2',
+      'G2', 'G2', 'D2', 'G2', 'G2', 'B2', 'D2', 'G2',
+      'F2', 'F2', 'E2', 'E2', 'B2', 'B2', 'Ds2', 'B2',
+      'Bb1', 'Bb1', 'F2', 'Bb1', 'Bb1', 'D2', 'F2', 'Bb1',
+      'A1', 'A1', 'E2', 'A1', 'A1', 'C2', 'E2', 'A1',
+      'F2', 'F2', 'C3', 'F2', 'F2', 'A2', 'C3', 'F2',
+      'B1', 'B1', 'Fs2', 'B1', 'B1', 'Ds2', 'Fs2', 'B2',
+    ],
+    perc: makePerc(
+      'KHSKSHSTKHSKSHSTKHSKSHSTKHSKSTSTKHSKSHSTKHSKSHSTKHSKSHSTTTKSSTST',
+    ),
+  },
+
+  // --------------------------------------------------------------------------
+  // BOSS BATTLE THEME 3: STANDARD / MINI-BOSS (Reusable across all cartridges)
+  // Tense, upbeat A Minor arcade-RPG loop (Am - G - F - E | Dm - Am - F - E7)
+  // --------------------------------------------------------------------------
+  'boss-standard': {
+    stepSec: 0.138,
+    leadPatch: 'brass',
+    arpPatch: 'harp',
+    padPatch: 'strings',
+    lead: [
+      'A5', null, 'E5', 'A5', 'C6', null, 'B5', 'A5',
+      'G5', null, 'D5', 'G5', 'B5', null, 'A5', 'G5',
+      'F5', null, 'C5', 'F5', 'A5', null, 'G5', 'F5',
+      'E5', null, 'Gs5', 'B5', 'E5', null, null, null,
+      'D5', null, 'F5', 'A5', 'G5', null, 'F5', 'E5',
+      'E5', null, 'A5', 'C6', 'B5', null, 'A5', null,
+      'F5', null, 'A5', 'G5', 'F5', null, 'E5', 'D5',
+      'E5', null, 'B4', 'Gs4', 'A4', null, null, null,
+    ],
+    arp: [
+      'A4', 'C5', 'E5', 'C5', 'A4', 'C5', 'E5', 'C5',
+      'G4', 'B4', 'D5', 'B4', 'G4', 'B4', 'D5', 'B4',
+      'F4', 'A4', 'C5', 'A4', 'F4', 'A4', 'C5', 'A4',
+      'E4', 'Gs4', 'B4', 'Gs4', 'E4', 'B4', 'E5', 'B4',
+      'D4', 'F4', 'A4', 'F4', 'D4', 'F4', 'A4', 'F4',
+      'A4', 'C5', 'E5', 'C5', 'A4', 'C5', 'E5', 'C5',
+      'F4', 'A4', 'C5', 'A4', 'D4', 'F4', 'A4', 'F4',
+      'E4', 'Gs4', 'B4', 'D5', 'C5', 'B4', 'Gs4', 'E4',
+    ],
+    chords: makeChords(64, {
+      0: ['A3', 'C4', 'E4'],
+      8: ['G3', 'B3', 'D4'],
+      16: ['F3', 'A3', 'C4'],
+      24: ['E3', 'Gs3', 'B3'],
+      32: ['D3', 'F3', 'A3'],
+      40: ['A3', 'C4', 'E4'],
+      48: ['F3', 'A3', 'C4'],
+      56: ['E3', 'Gs3', 'B3', 'D4'],
+    }),
+    bass: [
+      'A2', 'A2', null, 'E2', 'A2', null, 'C3', 'E2',
+      'G2', 'G2', null, 'D2', 'G2', null, 'B2', 'D2',
+      'F2', 'F2', null, 'C3', 'F2', null, 'A2', 'C3',
+      'E2', 'E2', null, 'B2', 'E2', null, 'Gs2', 'B2',
+      'D2', 'D2', null, 'A2', 'D2', null, 'F2', 'A2',
+      'A2', 'A2', null, 'E2', 'A2', null, 'C3', 'E2',
+      'F2', 'F2', null, 'C3', 'D2', null, 'A2', 'F2',
+      'E2', 'E2', 'B2', 'E2', 'A2', null, null, null,
+    ],
+    perc: makePerc(
+      'K.H.S.H.K.H.S.HKK.H.S.H.T.H.S.TSK.H.S.H.K.H.S.HKK.H.S.H.T.T.S.TS',
+    ),
+  },
+
+  // --------------------------------------------------------------------------
   // EMOTIONAL CUTSCENE TRACK 1: HAPPY (Warm, joyful C Major Harp & Flute Cadence)
   // --------------------------------------------------------------------------
   'scene-happy': {
@@ -1846,5 +2017,41 @@ export class Music16BitEngine {
     this.connectVoice(hEnv, false, 0.24, 0.12);
     src.start(time);
     src.stop(time + 0.055);
+  }
+
+  /**
+   * Crisp 16-bit JRPG Victory Fanfare stinger (Brass + Harp arpeggio + Timpani)
+   * played through the studio effects bus upon defeating a Warden or Blight Boss.
+   */
+  public playVictoryFanfare(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.musicMixBus || !this.enabled) return;
+    const now = ctx.currentTime + 0.02;
+
+    // Triumphant brass triplet pickup -> soaring resolution chord
+    const leadNotes: Array<[string, number, number]> = [
+      ['C5', 0.0, 0.09],
+      ['C5', 0.1, 0.09],
+      ['C5', 0.2, 0.09],
+      ['C5', 0.3, 0.26],
+      ['Ab4', 0.58, 0.24],
+      ['Bb4', 0.84, 0.24],
+      ['C5', 1.1, 0.16],
+      ['Bb4', 1.28, 0.12],
+      ['C5', 1.42, 0.65],
+    ];
+    for (const [note, off, dur] of leadNotes) {
+      this.playPatch('brass', noteToFreq(note), now + off, dur, 0.2, true, -0.05);
+    }
+
+    // Sparkling harp cascade on the final resolution
+    const arpNotes = ['C4', 'E4', 'G4', 'C5', 'E5', 'G5', 'C6'];
+    arpNotes.forEach((n, idx) => {
+      this.playPatch('harp', noteToFreq(n), now + 1.42 + idx * 0.055, 0.55, 0.14, true, 0.25);
+    });
+
+    // Orchestral timpani punctuation
+    this.playPerc('T', now + 0.3, 1.0);
+    this.playPerc('T', now + 1.42, 1.15);
   }
 }

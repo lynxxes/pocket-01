@@ -13,6 +13,7 @@ import { KnurledJogWheel } from './KnurledJogWheel';
 interface PocketConsoleProps {
   theme: UnifiedHardwareTheme;
   displayContrast: number;
+  pixelGridEnabled: boolean;
   powerOn: boolean;
   phase: ConsolePhase;
   cartridges: Cartridge[];
@@ -23,7 +24,6 @@ interface PocketConsoleProps {
   pressedButtons: Record<ButtonName, boolean>;
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
   onButtonChange: (btn: ButtonName, pressed: boolean, source?: 'touch' | 'key') => void;
-  onCanvasTap: (x: number, y: number) => void;
   onJogTick: (delta: 1 | -1) => void;
   onJogPress: () => void;
   onJogPressStart: () => void;
@@ -149,6 +149,7 @@ const ChassisSurfaceOverlays: React.FC<{ theme: UnifiedHardwareTheme }> = ({ the
 export const PocketConsole: React.FC<PocketConsoleProps> = ({
   theme,
   displayContrast,
+  pixelGridEnabled,
   powerOn,
   phase,
   cartridges,
@@ -159,7 +160,6 @@ export const PocketConsole: React.FC<PocketConsoleProps> = ({
   pressedButtons,
   canvasRef,
   onButtonChange,
-  onCanvasTap,
   onJogTick,
   onJogPress,
   onJogPressStart,
@@ -275,17 +275,6 @@ export const PocketConsole: React.FC<PocketConsoleProps> = ({
       onButtonChange(btn, false, 'touch');
     },
   });
-
-  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!powerOn || phase !== 'running') return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = Math.floor(((e.clientX - rect.left) / rect.width) * SCREEN_WIDTH);
-    const y = Math.floor(((e.clientY - rect.top) / rect.height) * SCREEN_HEIGHT);
-    onCanvasTap(
-      Math.max(0, Math.min(SCREEN_WIDTH - 1, x)),
-      Math.max(0, Math.min(SCREEN_HEIGHT - 1, y)),
-    );
-  };
 
   // Top-loading rear cartridge drag-up handlers with plastic friction ticks
   const handleRearCartPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -514,7 +503,10 @@ export const PocketConsole: React.FC<PocketConsoleProps> = ({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={onOpenSys}
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        onOpenSys();
+                      }}
                       aria-label="Open System Menu"
                       className={`flex h-[25px] cursor-pointer touch-none items-center gap-1.5 rounded-[5px] border px-2.5 transition-all focus:outline-none ${
                         sysOpen
@@ -582,10 +574,10 @@ export const PocketConsole: React.FC<PocketConsoleProps> = ({
                   </div>
                 </div>
 
-                {/* THICK STEPPED DARK-GRAPHITE PROTECTIVE LENS BEZEL (Playdate tight radius + integrated left PWR LED) */}
-                <div className="my-2 flex min-h-0 flex-1 items-center justify-center">
+                {/* THICK STEPPED DARK-GRAPHITE PROTECTIVE LENS BEZEL (STRICT pointer-events-none ON LCD!) */}
+                <div className="pointer-events-none my-2 flex min-h-0 flex-1 select-none items-center justify-center">
                   <div
-                    className="bezel-stepped-outer relative flex max-h-full w-full items-center rounded-[12px] rounded-br-[22px] border-2 border-[#0D0F11] bg-gradient-to-b from-[#25292E] via-[#1A1D21] to-[#131518] py-2.5 pr-3 pl-2"
+                    className="bezel-stepped-outer pointer-events-none relative flex max-h-full w-full items-center rounded-[12px] rounded-br-[22px] border-2 border-[#0D0F11] bg-gradient-to-b from-[#25292E] via-[#1A1D21] to-[#131518] py-2.5 pr-3 pl-2"
                     style={{
                       maxWidth: 'min(100%, calc((100dvh - 335px) * 1.56))',
                     }}
@@ -613,50 +605,51 @@ export const PocketConsole: React.FC<PocketConsoleProps> = ({
                       </span>
                     </div>
 
-                    {/* Inner Recessed 2-Bit Glass Screen Well */}
-                    <div className="bezel-stepped-inner relative flex-1 overflow-hidden rounded-[7px] border border-black bg-[#101214] p-[3.5px]">
-                        <div
-                          className="relative aspect-[3/2] w-full overflow-hidden rounded-[4px] border border-black"
-                          style={{
-                            backgroundColor: pwrLedActive
-                              ? theme.colors[0]
-                              : theme.isDarkEmissive
-                                ? '#15171A'
-                                : '#353C2E',
-                          }}
-                        >
-                          <canvas
-                            ref={canvasRef}
-                            width={SCREEN_WIDTH * 2}
-                            height={SCREEN_HEIGHT * 2}
-                            onPointerDown={handleCanvasPointerDown}
-                            style={{ filter: contrastFilter }}
-                            className={`pixel-canvas block h-full w-full ${
-                              phase === 'powering-off'
-                                ? 'animate-lcd-poweroff'
-                                : powerOn
-                                  ? 'opacity-100 transition-opacity duration-150'
-                                  : 'opacity-0'
-                            }`}
+                    {/* Inner Recessed 2-Bit Glass Screen Well (STRICTLY NO TOUCH / pointer-events-none) */}
+                    <div className="bezel-stepped-inner pointer-events-none relative flex-1 overflow-hidden rounded-[7px] border border-black bg-[#101214] p-[3.5px]">
+                      <div
+                        className="pointer-events-none relative aspect-[3/2] w-full overflow-hidden rounded-[4px] border border-black"
+                        style={{
+                          backgroundColor: pwrLedActive
+                            ? theme.colors[0]
+                            : theme.isDarkEmissive
+                              ? '#15171A'
+                              : '#353C2E',
+                        }}
+                      >
+                        <canvas
+                          ref={canvasRef}
+                          width={SCREEN_WIDTH * 2}
+                          height={SCREEN_HEIGHT * 2}
+                          style={{ filter: contrastFilter }}
+                          className={`pixel-canvas pointer-events-none block h-full w-full ${
+                            phase === 'powering-off'
+                              ? 'animate-lcd-poweroff'
+                              : powerOn
+                                ? 'opacity-100 transition-opacity duration-150'
+                                : 'opacity-0'
+                          }`}
+                        />
+
+                        {/* Authentic unlit matte LCD glass tint when powered off */}
+                        {!powerOn && phase === 'off' && (
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0"
+                            style={{
+                              background:
+                                'radial-gradient(ellipse at 50% 45%, rgba(255,255,255,0.04) 0%, rgba(0,0,0,0.22) 100%)',
+                            }}
                           />
+                        )}
 
-                          {/* Authentic unlit matte LCD glass tint when powered off */}
-                          {!powerOn && phase === 'off' && (
-                            <div
-                              aria-hidden="true"
-                              className="pointer-events-none absolute inset-0"
-                              style={{
-                                background:
-                                  'radial-gradient(ellipse at 50% 45%, rgba(255,255,255,0.04) 0%, rgba(0,0,0,0.22) 100%)',
-                              }}
-                            />
-                          )}
-
+                        {pixelGridEnabled && (
                           <div
                             className={`pointer-events-none absolute inset-0 ${SCREEN_OVERLAY_CLASS[theme.screenTypeId]}`}
                           />
-                          <div className="lens-glass-sheen pointer-events-none absolute inset-0" />
-                        </div>
+                        )}
+                        <div className="lens-glass-sheen pointer-events-none absolute inset-0" />
+                      </div>
                     </div>
                   </div>
                 </div>

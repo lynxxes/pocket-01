@@ -116,18 +116,17 @@ function createDevPlaceholderCartridge(opts: {
       drawBox(ctx, 14, 118, SCREEN_WIDTH - 28, 18, palette, 1, 3);
       drawMiniText(ctx, `BUS: ${hexLine}`, SCREEN_WIDTH / 2, 124, palette, 3, 'center');
 
-      // Blinking footer hint
-      if (Math.floor(elapsed * 2.2) % 2 === 0) {
-        drawMiniText(
-          ctx,
-          'TAP TOP CARTRIDGE LIP TO SWAP',
-          SCREEN_WIDTH / 2,
-          SCREEN_HEIGHT - 12,
-          palette,
-          3,
-          'center',
-        );
-      }
+      // Permanent 1-line dynamic hardware button footer
+      drawRect(ctx, 0, SCREEN_HEIGHT - 12, SCREEN_WIDTH, 12, palette, 3);
+      drawMiniText(
+        ctx,
+        'FLIP:REAR BAY  SYS:OS  PWR:REBOOT',
+        SCREEN_WIDTH / 2,
+        SCREEN_HEIGHT - 9,
+        palette,
+        0,
+        'center',
+      );
     },
 
     serializeSave() {

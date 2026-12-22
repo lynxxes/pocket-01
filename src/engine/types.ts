@@ -10,9 +10,9 @@ export interface InputState {
   jogDelta: number;
   /** True on the frame the jog wheel is clicked inward */
   jogPressed: boolean;
-  /** Optional tap coordinate in native 240x160 canvas pixel space */
-  tap: { x: number; y: number } | null;
 }
+
+export type BossThemeVariant = 'warden' | 'blight' | 'standard';
 
 export type BgmTrackId =
   | 'title'
@@ -28,6 +28,9 @@ export type BgmTrackId =
   | 'realm-6'
   | 'realm-7'
   | 'realm-8'
+  | 'boss-warden'
+  | 'boss-blight'
+  | 'boss-standard'
   | 'scene-happy'
   | 'scene-surprise'
   | 'scene-suspense'
@@ -68,7 +71,9 @@ export interface AudioSynth {
   playRelicSparkle: () => void;
   playLevelUp: () => void;
   playVictory: () => void;
+  playVictoryFanfare: () => void;
   playGameOver: () => void;
+  playBossTheme: (variant: BossThemeVariant) => void;
   startBgm: (track: BgmTrackId, intensity?: MusicIntensity) => void;
   setMusicIntensity: (intensity: MusicIntensity) => void;
   stopBgm: () => void;
@@ -164,6 +169,8 @@ export interface ConsoleConfig {
   themeId: string;
   activeCartId: string | null;
   displayContrast: number; // -4..+4 hardware contrast / backlight trim
+  pixelGridEnabled: boolean;
+  hapticsEnabled: boolean;
   audio: AudioSettings;
 }
 

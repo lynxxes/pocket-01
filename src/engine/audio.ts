@@ -467,6 +467,22 @@ export class PocketAudioEngine implements AudioSynth {
 
   // --- 16-Bit SNES/JRPG Procedural Soundtrack Engine ---
 
+  public playBossTheme(variant: 'warden' | 'blight' | 'standard'): void {
+    this.ensureContext();
+    const trackId: BgmTrackId =
+      variant === 'warden'
+        ? 'boss-warden'
+        : variant === 'blight'
+          ? 'boss-blight'
+          : 'boss-standard';
+    this.musicEngine.startTrack(trackId, 'boss');
+  }
+
+  public playVictoryFanfare(): void {
+    this.ensureContext();
+    this.musicEngine.playVictoryFanfare();
+  }
+
   public startBgm(track: BgmTrackId, intensity?: MusicIntensity): void {
     this.ensureContext();
     this.musicEngine.startTrack(track, intensity);

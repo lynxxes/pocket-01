@@ -18,6 +18,15 @@ const SWITCH_ID = 'haptic-switch';
 const LABEL_ID = 'haptic-label';
 
 let hasUserGesture = false;
+let hapticsEnabled = true;
+
+export function setHapticsEnabled(enabled: boolean): void {
+  hapticsEnabled = enabled;
+}
+
+export function isHapticsEnabled(): boolean {
+  return hapticsEnabled;
+}
 
 function detectIOS(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -98,6 +107,7 @@ function vibrateDurationFor(style: HapticStyle | number | number[]): number | nu
  * Call directly inside pointerdown / touchend / detent / click handlers.
  */
 export function triggerHaptic(style: HapticStyle | number | number[] = 'medium'): void {
+  if (!hapticsEnabled) return;
   ensureHapticBridge();
 
   // iOS Safari / Standalone PWA native Taptic Engine via switch checkbox label click
@@ -126,6 +136,8 @@ export function triggerHaptic(style: HapticStyle | number | number[] = 'medium')
 
 export const hapticEngine = {
   unlock: unlockHaptics,
+  setEnabled: setHapticsEnabled,
+  isEnabled: isHapticsEnabled,
   trigger: triggerHaptic,
   press: () => triggerHaptic('medium'),
   release: () => triggerHaptic('release'),
