@@ -1,0 +1,295 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100dvh;
+    width: 100vw;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+    font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+  }
+}
+
+/* --- Photorealistic Anvil & Altar Matte Polymer & Chassis Textures --- */
+
+.chassis-texture-matte-grain {
+  background-image:
+    url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.92' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.18'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+  mix-blend-mode: overlay;
+}
+
+.chassis-texture-brushed-metal {
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.08) 0px,
+      rgba(255, 255, 255, 0.08) 1px,
+      rgba(0, 0, 0, 0.06) 1px,
+      rgba(0, 0, 0, 0.06) 2px,
+      transparent 2px,
+      transparent 4px
+    ),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.18) 0%, transparent 45%, rgba(0, 0, 0, 0.12) 100%);
+}
+
+.chassis-texture-woodgrain {
+  background-image:
+    repeating-linear-gradient(
+      92deg,
+      rgba(20, 10, 4, 0.18) 0px,
+      rgba(20, 10, 4, 0.18) 2px,
+      transparent 2px,
+      transparent 7px,
+      rgba(175, 126, 78, 0.11) 7px,
+      rgba(175, 126, 78, 0.11) 9px,
+      transparent 9px,
+      transparent 16px
+    ),
+    radial-gradient(ellipse at 30% 40%, rgba(255, 210, 160, 0.09), transparent 65%);
+}
+
+.chassis-texture-carbon-weave {
+  background-image:
+    linear-gradient(45deg, rgba(255, 255, 255, 0.07) 25%, transparent 25%, transparent 75%, rgba(255, 255, 255, 0.07) 75%),
+    linear-gradient(45deg, rgba(255, 255, 255, 0.07) 25%, rgba(0, 0, 0, 0.2) 25%, rgba(0, 0, 0, 0.2) 75%, rgba(255, 255, 255, 0.07) 75%);
+  background-size: 6px 6px;
+  background-position: 0 0, 3px 3px;
+}
+
+.chassis-texture-translucent-pcb {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+/* --- 3D Hardware Flip Stage --- */
+.pocket-flip-stage {
+  perspective: 1800px;
+}
+
+.pocket-flip-card {
+  transform-style: preserve-3d;
+  transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pocket-flip-card-flipped {
+  transform: rotateY(180deg);
+}
+
+.pocket-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.pocket-face-back {
+  transform: rotateY(180deg);
+}
+
+/* --- Pixel-Perfect 2-Bit Canvas --- */
+.pixel-canvas {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* --- 5 Physical Screen Display Overlay Shaders --- */
+
+.screen-overlay-dot-matrix {
+  background-image:
+    linear-gradient(rgba(0, 0, 0, 0.14) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 0, 0, 0.14) 1px, transparent 1px);
+  background-size: 3px 3px;
+  box-shadow:
+    inset 0 5px 12px rgba(0, 0, 0, 0.48),
+    inset 0 0 18px rgba(0, 0, 0, 0.24);
+}
+
+.screen-overlay-matte-eink {
+  background-image:
+    url("data:image/svg+xml,%3Csvg viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.15' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)' opacity='0.1'/%3E%3C/svg%3E");
+  background-size: 120px 120px;
+  box-shadow: inset 0 3px 7px rgba(0, 0, 0, 0.3);
+}
+
+.screen-overlay-pocket-oled {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(255, 255, 255, 0.04) 0%,
+    transparent 65%,
+    rgba(0, 0, 0, 0.28) 100%
+  );
+  box-shadow:
+    inset 0 0 16px rgba(0, 0, 0, 0.6),
+    0 0 18px rgba(255, 255, 255, 0.06);
+}
+
+.screen-overlay-micro-crt {
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.25) 0px,
+      rgba(0, 0, 0, 0.25) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    radial-gradient(
+      ellipse at center,
+      rgba(255, 255, 255, 0.05) 0%,
+      transparent 56%,
+      rgba(0, 0, 0, 0.58) 100%
+    );
+  box-shadow:
+    inset 0 0 24px rgba(0, 0, 0, 0.7),
+    inset 0 2px 4px rgba(255, 255, 255, 0.08);
+}
+
+.screen-overlay-clean-tft {
+  background-image:
+    linear-gradient(rgba(0, 0, 0, 0.04) 1px, transparent 1px),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, transparent 26%);
+  background-size: 2px 2px, 100% 100%;
+  box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.34);
+}
+
+/* --- Tactile Hardware Shadows & Molded Details --- */
+
+.pocket-fullbleed-edge {
+  box-shadow:
+    inset 0 0 38px rgba(0, 0, 0, 0.24),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -3px 10px rgba(0, 0, 0, 0.32);
+}
+
+.bezel-recess {
+  box-shadow:
+    inset 0 4px 10px rgba(0, 0, 0, 0.85),
+    inset 0 1px 2px rgba(0, 0, 0, 0.95),
+    0 1.5px 0 rgba(255, 255, 255, 0.18),
+    0 -1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.button-socket {
+  box-shadow:
+    inset 0 3px 7px rgba(0, 0, 0, 0.88),
+    0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.domed-btn {
+  box-shadow:
+    0 4px 8px rgba(0, 0, 0, 0.62),
+    0 1px 2px rgba(0, 0, 0, 0.72),
+    inset 0 3px 5px rgba(255, 255, 255, 0.32),
+    inset 0 -5px 8px rgba(0, 0, 0, 0.55);
+  transition: transform 55ms ease-out, box-shadow 55ms ease-out;
+}
+
+.domed-btn-pressed {
+  transform: translateY(2px) scale(0.955);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.65),
+    inset 0 3px 7px rgba(0, 0, 0, 0.72),
+    inset 0 -1px 2px rgba(255, 255, 255, 0.12);
+}
+
+.odometer-drum {
+  background: linear-gradient(
+    180deg,
+    #07080a 0%,
+    #1c1e24 22%,
+    #252830 50%,
+    #15171c 78%,
+    #050608 100%
+  );
+  box-shadow:
+    inset 0 3px 5px rgba(0, 0, 0, 0.92),
+    inset 0 -3px 5px rgba(0, 0, 0, 0.92),
+    0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.cartridge-ribs {
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.08) 0px,
+    rgba(255, 255, 255, 0.08) 2px,
+    rgba(0, 0, 0, 0.3) 2px,
+    rgba(0, 0, 0, 0.3) 5px
+  );
+}
+
+.speaker-slot-mesh {
+  background-image: radial-gradient(rgba(0, 0, 0, 0.85) 1px, transparent 1px);
+  background-size: 2.5px 2.5px;
+}
+
+.brass-pins {
+  background-image: repeating-linear-gradient(
+    90deg,
+    #d4a644 0px,
+    #f0c969 2px,
+    #8c661c 3px,
+    #141518 3px,
+    #141518 6px
+  );
+}
+
+.screw-head {
+  background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, 0.25), rgba(0, 0, 0, 0.78));
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.9),
+    0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+@keyframes rearCartSlideIn {
+  0% {
+    transform: translateY(-96px);
+    opacity: 0.35;
+  }
+  80% {
+    transform: translateY(4px);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes rearCartPullOut {
+  0% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-108px);
+    opacity: 0;
+  }
+}
+
+.animate-rear-cart-insert {
+  animation: rearCartSlideIn 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-rear-cart-eject {
+  animation: rearCartPullOut 240ms ease-in forwards;
+}
+
+/* Custom subtle scrollbars inside SYS & Back Bay */
+.pocket-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.pocket-scroll::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.22);
+}
+.pocket-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+}

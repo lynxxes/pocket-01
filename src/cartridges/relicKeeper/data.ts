@@ -1,0 +1,494 @@
+export interface EnemyTemplate {
+  id: string;
+  name: string;
+  spriteKey: string;
+  baseHp: number;
+  baseAtk: number;
+  attackTurns: number;
+  xpReward: number;
+  goldReward: number;
+  shardReward: number;
+}
+
+export const ENEMY_ROSTER: EnemyTemplate[] = [
+  {
+    id: 'slime',
+    name: 'MIRE SLIME',
+    spriteKey: 'slime',
+    baseHp: 28,
+    baseAtk: 5,
+    attackTurns: 3,
+    xpReward: 18,
+    goldReward: 14,
+    shardReward: 2,
+  },
+  {
+    id: 'wraith',
+    name: 'DUST WRAITH',
+    spriteKey: 'wraith',
+    baseHp: 38,
+    baseAtk: 7,
+    attackTurns: 3,
+    xpReward: 26,
+    goldReward: 20,
+    shardReward: 3,
+  },
+  {
+    id: 'golem',
+    name: 'STONE GOLEM',
+    spriteKey: 'golem',
+    baseHp: 52,
+    baseAtk: 9,
+    attackTurns: 4,
+    xpReward: 36,
+    goldReward: 28,
+    shardReward: 4,
+  },
+  {
+    id: 'mimic',
+    name: 'CRYPT MIMIC',
+    spriteKey: 'mimic',
+    baseHp: 62,
+    baseAtk: 11,
+    attackTurns: 3,
+    xpReward: 46,
+    goldReward: 42,
+    shardReward: 5,
+  },
+  {
+    id: 'gargoyle',
+    name: 'IRON GARGOYLE',
+    spriteKey: 'gargoyle',
+    baseHp: 78,
+    baseAtk: 13,
+    attackTurns: 3,
+    xpReward: 58,
+    goldReward: 50,
+    shardReward: 6,
+  },
+  {
+    id: 'knight',
+    name: 'CINDER KNIGHT',
+    spriteKey: 'knight',
+    baseHp: 96,
+    baseAtk: 15,
+    attackTurns: 3,
+    xpReward: 74,
+    goldReward: 64,
+    shardReward: 8,
+  },
+  {
+    id: 'sentinel',
+    name: 'ANCIENT SENTINEL',
+    spriteKey: 'sentinel',
+    baseHp: 124,
+    baseAtk: 18,
+    attackTurns: 3,
+    xpReward: 105,
+    goldReward: 90,
+    shardReward: 12,
+  },
+];
+
+export type GearSlot = 'weapon' | 'armor' | 'talisman';
+
+export interface GearItem {
+  id: string;
+  slot: GearSlot;
+  name: string;
+  atkBonus: number;
+  defBonus: number;
+  hpBonus: number;
+  goldCost: number;
+  shardCost: number;
+  desc: string;
+}
+
+export const GEAR_CATALOG: GearItem[] = [
+  // Weapons
+  {
+    id: 'w-trowel',
+    slot: 'weapon',
+    name: 'IRON TROWEL',
+    atkBonus: 1,
+    defBonus: 0,
+    hpBonus: 0,
+    goldCost: 0,
+    shardCost: 0,
+    desc: 'STARTER DIGGING BLADE',
+  },
+  {
+    id: 'w-blade',
+    slot: 'weapon',
+    name: 'RUNIC BLADE',
+    atkBonus: 4,
+    defBonus: 0,
+    hpBonus: 0,
+    goldCost: 35,
+    shardCost: 3,
+    desc: 'ETCHED WITH ANVIL RUNES',
+  },
+  {
+    id: 'w-hammer',
+    slot: 'weapon',
+    name: 'OBSIDIAN MAUL',
+    atkBonus: 8,
+    defBonus: 1,
+    hpBonus: 0,
+    goldCost: 85,
+    shardCost: 8,
+    desc: 'CRUSHES STONE & WARD',
+  },
+  {
+    id: 'w-scepter',
+    slot: 'weapon',
+    name: 'ALTAR GLAIVE',
+    atkBonus: 14,
+    defBonus: 2,
+    hpBonus: 6,
+    goldCost: 170,
+    shardCost: 15,
+    desc: 'RELIC KEEPER MASTERWORK',
+  },
+
+  // Armor
+  {
+    id: 'a-cloak',
+    slot: 'armor',
+    name: 'LINEN CLOAK',
+    atkBonus: 0,
+    defBonus: 1,
+    hpBonus: 4,
+    goldCost: 0,
+    shardCost: 0,
+    desc: 'DUSTY ARCHIVIST MANTLE',
+  },
+  {
+    id: 'a-vest',
+    slot: 'armor',
+    name: 'SCALE VEST',
+    atkBonus: 0,
+    defBonus: 3,
+    hpBonus: 12,
+    goldCost: 40,
+    shardCost: 3,
+    desc: 'LINKED BRONZE PLATES',
+  },
+  {
+    id: 'a-plate',
+    slot: 'armor',
+    name: 'AEGIS PLATE',
+    atkBonus: 1,
+    defBonus: 6,
+    hpBonus: 22,
+    goldCost: 95,
+    shardCost: 9,
+    desc: 'FORGED IN DEEP VAULTS',
+  },
+  {
+    id: 'a-warden',
+    slot: 'armor',
+    name: 'WARDEN MAIL',
+    atkBonus: 2,
+    defBonus: 10,
+    hpBonus: 36,
+    goldCost: 180,
+    shardCost: 16,
+    desc: 'UNYIELDING SANCTUM ARMOR',
+  },
+
+  // Talismans
+  {
+    id: 't-lens',
+    slot: 'talisman',
+    name: 'AMBER LENS',
+    atkBonus: 1,
+    defBonus: 0,
+    hpBonus: 4,
+    goldCost: 0,
+    shardCost: 0,
+    desc: 'SPOTS BURIED SHARDS',
+  },
+  {
+    id: 't-compass',
+    slot: 'talisman',
+    name: 'BRASS COMPASS',
+    atkBonus: 2,
+    defBonus: 2,
+    hpBonus: 8,
+    goldCost: 45,
+    shardCost: 4,
+    desc: 'GUIDES DEEP EXPEDITIONS',
+  },
+  {
+    id: 't-sigil',
+    slot: 'talisman',
+    name: 'ANVIL SIGIL',
+    atkBonus: 5,
+    defBonus: 4,
+    hpBonus: 14,
+    goldCost: 110,
+    shardCost: 10,
+    desc: 'RESONATES WITH COMBOS',
+  },
+  {
+    id: 't-heart',
+    slot: 'talisman',
+    name: 'HEART OF ALTAR',
+    atkBonus: 9,
+    defBonus: 6,
+    hpBonus: 26,
+    goldCost: 210,
+    shardCost: 20,
+    desc: 'APEX CURATOR RELIC',
+  },
+];
+
+export interface RoomCollectible {
+  id: string;
+  name: string;
+  spriteKey: string;
+  x: number;
+  y: number;
+  shardCost: number;
+  bonusLabel: string;
+  atkBonus: number;
+  defBonus: number;
+  hpBonus: number;
+  lore: string;
+}
+
+// 12 Progressive Shaded 2-Bit Collectibles placed across the Curator's Room diorama
+export const CURATOR_COLLECTIBLES: RoomCollectible[] = [
+  {
+    id: 'anvil',
+    name: 'STONE ANVIL',
+    spriteKey: 'anvil',
+    x: 112,
+    y: 78,
+    shardCost: 0,
+    bonusLabel: '+1 ATK',
+    atkBonus: 1,
+    defBonus: 0,
+    hpBonus: 0,
+    lore: 'FOUNDATION OF THE ARCHIVE.',
+  },
+  {
+    id: 'altar',
+    name: 'SUN ALTAR',
+    spriteKey: 'altar',
+    x: 112,
+    y: 44,
+    shardCost: 3,
+    bonusLabel: '+6 MAX HP',
+    atkBonus: 0,
+    defBonus: 0,
+    hpBonus: 6,
+    lore: 'WARMS THE SANCTUM FLOOR.',
+  },
+  {
+    id: 'lantern',
+    name: 'CRYSTAL LANTERN',
+    spriteKey: 'lantern',
+    x: 42,
+    y: 46,
+    shardCost: 4,
+    bonusLabel: '+1 DEF',
+    atkBonus: 0,
+    defBonus: 1,
+    hpBonus: 2,
+    lore: 'BURNS WITHOUT OIL OR WICK.',
+  },
+  {
+    id: 'chalice',
+    name: 'GILDED CHALICE',
+    spriteKey: 'chalice',
+    x: 76,
+    y: 52,
+    shardCost: 5,
+    bonusLabel: '+8 MAX HP',
+    atkBonus: 0,
+    defBonus: 0,
+    hpBonus: 8,
+    lore: 'BOOSTS POTION VITALITY.',
+  },
+  {
+    id: 'grimoire',
+    name: 'ANCIENT GRIMOIRE',
+    spriteKey: 'grimoire',
+    x: 148,
+    y: 52,
+    shardCost: 6,
+    bonusLabel: '+2 ATK',
+    atkBonus: 2,
+    defBonus: 0,
+    hpBonus: 0,
+    lore: 'INDEX OF FORGOTTEN RUNES.',
+  },
+  {
+    id: 'tapestry',
+    name: 'DAWN TAPESTRY',
+    spriteKey: 'tapestry',
+    x: 184,
+    y: 42,
+    shardCost: 7,
+    bonusLabel: '+2 DEF',
+    atkBonus: 0,
+    defBonus: 2,
+    hpBonus: 4,
+    lore: 'WOVEN IN FOUR MONO THREADS.',
+  },
+  {
+    id: 'astrolabe',
+    name: 'BRASS ASTROLABE',
+    spriteKey: 'astrolabe',
+    x: 34,
+    y: 80,
+    shardCost: 9,
+    bonusLabel: '+2 ATK +1 DEF',
+    atkBonus: 2,
+    defBonus: 1,
+    hpBonus: 0,
+    lore: 'CHARTS THE DEEPEST VAULTS.',
+  },
+  {
+    id: 'bust',
+    name: 'IRON KNIGHT BUST',
+    spriteKey: 'bust',
+    x: 72,
+    y: 82,
+    shardCost: 11,
+    bonusLabel: '+3 DEF',
+    atkBonus: 0,
+    defBonus: 3,
+    hpBonus: 6,
+    lore: 'WATCHES OVER THE CURATOR.',
+  },
+  {
+    id: 'hourglass',
+    name: 'OBSIDIAN GLASS',
+    spriteKey: 'hourglass',
+    x: 154,
+    y: 82,
+    shardCost: 13,
+    bonusLabel: '+3 ATK',
+    atkBonus: 3,
+    defBonus: 0,
+    hpBonus: 4,
+    lore: 'SAND FALLS UPWARD AT DUSK.',
+  },
+  {
+    id: 'orrery',
+    name: 'CLOCKWORK ORRERY',
+    spriteKey: 'orrery',
+    x: 192,
+    y: 80,
+    shardCost: 16,
+    bonusLabel: '+3 ATK +2 DEF',
+    atkBonus: 3,
+    defBonus: 2,
+    hpBonus: 6,
+    lore: 'TICKS IN 8-BIT HARMONY.',
+  },
+  {
+    id: 'wyrm',
+    name: 'FOSSILIZED WYRM',
+    spriteKey: 'wyrm',
+    x: 56,
+    y: 106,
+    shardCost: 20,
+    bonusLabel: '+4 ATK +12 HP',
+    atkBonus: 4,
+    defBonus: 1,
+    hpBonus: 12,
+    lore: 'CARVED FROM VOLCANIC ASH.',
+  },
+  {
+    id: 'crown',
+    name: 'CROWN OF ECHOES',
+    spriteKey: 'crown',
+    x: 170,
+    y: 106,
+    shardCost: 26,
+    bonusLabel: '+5 ATK +4 DEF',
+    atkBonus: 5,
+    defBonus: 4,
+    hpBonus: 18,
+    lore: 'APEX CROWN OF POCKET-01.',
+  },
+];
+
+export interface RelicKeeperSave {
+  version: number;
+  floor: number;
+  bestFloor: number;
+  level: number;
+  xp: number;
+  hp: number;
+  gold: number;
+  shards: number;
+  defeatedCount: number;
+  ownedGearIds: string[];
+  equipped: {
+    weapon: string;
+    armor: string;
+    talisman: string;
+  };
+  restoredRelicIds: string[];
+}
+
+export function createDefaultSave(): RelicKeeperSave {
+  return {
+    version: 1,
+    floor: 1,
+    bestFloor: 1,
+    level: 1,
+    xp: 0,
+    hp: 40,
+    gold: 20,
+    shards: 5,
+    defeatedCount: 0,
+    ownedGearIds: ['w-trowel', 'a-cloak', 't-lens'],
+    equipped: {
+      weapon: 'w-trowel',
+      armor: 'a-cloak',
+      talisman: 't-lens',
+    },
+    restoredRelicIds: ['anvil'],
+  };
+}
+
+export function xpForNextLevel(level: number): number {
+  return Math.floor(30 + (level - 1) * 24 + Math.pow(level - 1, 1.45) * 10);
+}
+
+export function computePlayerStats(save: RelicKeeperSave): {
+  maxHp: number;
+  atk: number;
+  def: number;
+} {
+  let maxHp = 32 + (save.level - 1) * 7;
+  let atk = 4 + (save.level - 1) * 2;
+  let def = 1 + Math.floor((save.level - 1) * 0.8);
+
+  const equippedIds = [save.equipped.weapon, save.equipped.armor, save.equipped.talisman];
+  for (const id of equippedIds) {
+    const g = GEAR_CATALOG.find((item) => item.id === id);
+    if (g) {
+      atk += g.atkBonus;
+      def += g.defBonus;
+      maxHp += g.hpBonus;
+    }
+  }
+
+  for (const rid of save.restoredRelicIds) {
+    const relic = CURATOR_COLLECTIBLES.find((c) => c.id === rid);
+    if (relic) {
+      atk += relic.atkBonus;
+      def += relic.defBonus;
+      maxHp += relic.hpBonus;
+    }
+  }
+
+  return { maxHp, atk, def };
+}

@@ -1,0 +1,148 @@
+export type Palette2Bit = [string, string, string, string]; // [Lightest, Light, Dark, Darkest]
+
+export type ButtonName = 'up' | 'down' | 'left' | 'right' | 'a' | 'b' | 'select' | 'start';
+
+export interface InputState {
+  held: Record<ButtonName, boolean>;
+  justPressed: Record<ButtonName, boolean>;
+  justReleased: Record<ButtonName, boolean>;
+  /** Optional tap coordinate in native 240x160 canvas pixel space */
+  tap: { x: number; y: number } | null;
+}
+
+export interface AudioSynth {
+  unlock: () => void;
+  playButtonClick: (kind: 'action' | 'dpad' | 'pill' | 'sys') => void;
+  playPowerSwitch: (on: boolean) => void;
+  playPowerThump: () => void;
+  playCartEject: () => void;
+  playCartInsert: () => void;
+  playBootChime: () => void;
+  playTone: (
+    freq: number,
+    duration: number,
+    wave?: OscillatorType,
+    volume?: number,
+    slideTo?: number,
+  ) => void;
+  playMoveCursor: () => void;
+  playSelect: () => void;
+  playCancel: () => void;
+  playInvalid: () => void;
+  playCombo: (combo: number) => void;
+  playHit: (heavy?: boolean) => void;
+  playHeal: () => void;
+  playShield: () => void;
+  playRelicSparkle: () => void;
+  playLevelUp: () => void;
+  playVictory: () => void;
+  playGameOver: () => void;
+  startBgm: (track: 'title' | 'expedition' | 'room') => void;
+  stopBgm: () => void;
+  setSettings: (settings: AudioSettings) => void;
+  getSettings: () => AudioSettings;
+}
+
+export interface CartridgeContext {
+  palette: Palette2Bit;
+  audio: AudioSynth;
+  haptics: (pattern: number | number[]) => void;
+  requestSave: () => void;
+}
+
+export interface Cartridge {
+  id: string;
+  code: string; // e.g., "AA-001"
+  title: string;
+  subtitle: string;
+  playable: boolean;
+  shellColor?: string;
+  labelAccent?: string;
+  renderLabelArt: (
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    palette: Palette2Bit,
+  ) => void;
+  init: (ctx: CartridgeContext) => void;
+  update: (dt: number, input: InputState) => void;
+  render: (ctx: CanvasRenderingContext2D, palette: Palette2Bit) => void;
+  serializeSave: () => unknown;
+  loadSave: (data: unknown) => void;
+  destroy: () => void;
+}
+
+export type ChassisTexture =
+  | 'matte-grain'
+  | 'brushed-metal'
+  | 'translucent-pcb'
+  | 'woodgrain'
+  | 'carbon-weave';
+
+export interface ChassisTheme {
+  id: string;
+  name: string;
+  bodyBg: string;
+  bodyGradientTop: string;
+  bodyGradientBottom: string;
+  bodyBorder: string;
+  bezelBg: string;
+  bezelBorder: string;
+  textColor: string;
+  textShadow: string;
+  dpadBg: string;
+  dpadBorder: string;
+  btnABg: string;
+  btnAText: string;
+  btnBBg: string;
+  btnBText: string;
+  pillBg: string;
+  pillText: string;
+  slotBg: string;
+  ledColor: string;
+  ledGlow: string;
+  speakerBg: string;
+  texture: ChassisTexture;
+  pcbTint?: string;
+  swatch: string;
+}
+
+export interface ScreenPalette {
+  id: string;
+  name: string;
+  colors: Palette2Bit;
+  isDarkEmissive?: boolean;
+}
+
+export type ScreenDisplayTypeId =
+  | 'dot-matrix'
+  | 'matte-eink'
+  | 'pocket-oled'
+  | 'micro-crt'
+  | 'clean-tft';
+
+export interface ScreenDisplayType {
+  id: ScreenDisplayTypeId;
+  name: string;
+  shortDesc: string;
+}
+
+export interface AudioSettings {
+  masterVolume: number; // 0 to 1
+  sfxEnabled: boolean;
+  bgmEnabled: boolean;
+  lcdHumEnabled: boolean;
+}
+
+export interface ConsoleConfig {
+  chassisId: string;
+  paletteId: string;
+  screenTypeId: ScreenDisplayTypeId;
+  activeCartId: string | null;
+  audio: AudioSettings;
+}
+
+export type ConsolePhase = 'off' | 'booting' | 'running' | 'empty-slot';
+
+export const SCREEN_WIDTH = 240;
+export const SCREEN_HEIGHT = 160;
