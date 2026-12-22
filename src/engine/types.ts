@@ -13,8 +13,10 @@ export interface InputState {
 export interface AudioSynth {
   unlock: () => void;
   playButtonClick: (kind: 'action' | 'dpad' | 'pill' | 'sys') => void;
+  playButtonRelease: (kind: 'action' | 'dpad' | 'pill' | 'sys') => void;
   playPowerSwitch: (on: boolean) => void;
   playPowerThump: () => void;
+  playCartFrictionTick: () => void;
   playCartEject: () => void;
   playCartInsert: () => void;
   playBootChime: () => void;
@@ -142,7 +144,7 @@ export interface ConsoleConfig {
   audio: AudioSettings;
 }
 
-export type ConsolePhase = 'off' | 'booting' | 'running' | 'empty-slot';
+export type ConsolePhase = 'off' | 'powering-off' | 'booting' | 'running' | 'empty-slot';
 
 export const SCREEN_WIDTH = 240;
 export const SCREEN_HEIGHT = 160;

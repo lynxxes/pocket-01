@@ -101,7 +101,7 @@ export class PocketAudioEngine implements AudioSynth {
   }
 
   private createNoiseBuffer(ctx: AudioContext): AudioBuffer {
-    const length = ctx.sampleRate * 0.5;
+    const length = ctx.sampleRate * 0.6;
     const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < length; i++) {
@@ -176,7 +176,7 @@ export class PocketAudioEngine implements AudioSynth {
       this.humOsc2?.stop();
       this.humGain?.disconnect();
     } catch {
-      // ignore already stopped
+      // ignore
     }
     this.humOsc1 = null;
     this.humOsc2 = null;
@@ -190,6 +190,7 @@ export class PocketAudioEngine implements AudioSynth {
     volume: number,
     delay = 0,
     q = 1.5,
+    endFreq?: number,
   ): void {
     if (!this.settings.sfxEnabled) return;
     const ctx = this.ensureContext();
@@ -202,11 +203,14 @@ export class PocketAudioEngine implements AudioSynth {
     const filter = ctx.createBiquadFilter();
     filter.type = filterType;
     filter.frequency.setValueAtTime(filterFreq, now);
+    if (endFreq !== undefined) {
+      filter.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + duration);
+    }
     filter.Q.value = q;
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(volume, now + 0.004);
+    gain.gain.linearRampToValueAtTime(volume, now + 0.0035);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     src.connect(filter);
@@ -214,7 +218,7 @@ export class PocketAudioEngine implements AudioSynth {
     gain.connect(this.masterGain);
 
     src.start(now);
-    src.stop(now + duration + 0.01);
+    src.stop(now + duration + 0.015);
   }
 
   public playTone(
@@ -239,7 +243,7 @@ export class PocketAudioEngine implements AudioSynth {
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(volume, now + 0.006);
+    gain.gain.linearRampToValueAtTime(volume, now + 0.005);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(gain);
@@ -249,58 +253,101 @@ export class PocketAudioEngine implements AudioSynth {
     osc.stop(now + duration + 0.015);
   }
 
-  // --- Hardware Foley ---
+  // --- Mechanical Hardware Foley (Distinct Press-Down & Release-Up) ---
 
   public playButtonClick(kind: 'action' | 'dpad' | 'pill' | 'sys'): void {
     if (!this.settings.sfxEnabled) return;
     if (kind === 'action') {
-      // Crisp tactile dome micro-switch click
-      this.playNoiseBurst(0.022, 3200, 'bandpass', 0.16, 0, 2.2);
-      this.playTone(1450, 0.018, 'triangle', 0.07, 680);
+      // A / B: Snappy, higher-pitched micro-switch click on press-down
+      this.playNoiseBurst(0.018, 3900, 'bandpass', 0.19, 0, 2.8);
+      this.playTone(1720, 0.016, 'triangle', 0.085, 760);
+      this.playTone(320, 0.015, 'sine', 0.06, 150);
     } else if (kind === 'dpad') {
-      // Softer rubberized conductive-pad thud
-      this.playNoiseBurst(0.028, 720, 'lowpass', 0.12, 0, 1.0);
-      this.playTone(190, 0.026, 'sine', 0.09, 95);
+      // D-Pad: Crisp, low-pitched conductive rubber membrane thump on press-down
+      this.playNoiseBurst(0.028, 620, 'lowpass', 0.16, 0, 1.1);
+      this.playTone(168, 0.028, 'sine', 0.13, 74);
+      this.playNoiseBurst(0.012, 1900, 'bandpass', 0.06, 0, 1.8);
     } else if (kind === 'pill') {
-      // Soft matte elastomer press
-      this.playNoiseBurst(0.026, 950, 'bandpass', 0.09, 0, 1.2);
-      this.playTone(260, 0.022, 'sine', 0.07, 130);
+      // Select / Start: Muted, soft matte-silicone press
+      this.playNoiseBurst(0.024, 780, 'lowpass', 0.1, 0, 1.0);
+      this.playTone(215, 0.024, 'sine', 0.085, 118);
     } else {
-      // Recessed metallic SYS tack-switch
-      this.playNoiseBurst(0.018, 4200, 'highpass', 0.14, 0, 2.0);
-      this.playTone(2100, 0.015, 'square', 0.04, 1200);
+      // Recessed metallic SYS tack switch
+      this.playNoiseBurst(0.016, 4400, 'highpass', 0.15, 0, 2.2);
+      this.playTone(2250, 0.014, 'square', 0.045, 1300);
+    }
+  }
+
+  public playButtonRelease(kind: 'action' | 'dpad' | 'pill' | 'sys'): void {
+    if (!this.settings.sfxEnabled) return;
+    if (kind === 'action') {
+      // A / B: Light spring return tick on release-up
+      this.playNoiseBurst(0.014, 2850, 'bandpass', 0.075, 0, 2.4);
+      this.playTone(980, 0.014, 'triangle', 0.04, 1420);
+    } else if (kind === 'dpad') {
+      // D-Pad: Soft conductive rubber rebound tick on release-up
+      this.playNoiseBurst(0.016, 1150, 'bandpass', 0.055, 0, 1.6);
+      this.playTone(280, 0.014, 'sine', 0.042, 200);
+    } else if (kind === 'pill') {
+      // Select / Start: Ultra-subtle silicone release
+      this.playNoiseBurst(0.014, 900, 'lowpass', 0.04, 0, 1.0);
+    } else {
+      this.playNoiseBurst(0.012, 3200, 'highpass', 0.05, 0, 2.0);
     }
   }
 
   public playPowerSwitch(on: boolean): void {
     if (!this.settings.sfxEnabled) return;
-    this.playNoiseBurst(0.03, on ? 2600 : 1800, 'bandpass', 0.22, 0, 2.8);
-    this.playTone(on ? 520 : 380, 0.032, 'triangle', 0.11, on ? 880 : 190);
+    // Heavy mechanical slide-switch CLACK
+    this.playNoiseBurst(0.028, on ? 2900 : 2100, 'bandpass', 0.25, 0, 2.6);
+    this.playTone(on ? 460 : 350, 0.032, 'triangle', 0.15, on ? 920 : 165);
+    this.playTone(125, 0.04, 'sine', 0.18, 62, 0.008);
+
+    if (on) {
+      // Brief warm capacitor charge hum swell leading into boot
+      this.playTone(105, 0.28, 'sine', 0.07, 230, 0.045);
+      this.playTone(210, 0.24, 'triangle', 0.03, 460, 0.055);
+    } else {
+      // Brief capacitor discharge collapse sweep
+      this.playTone(340, 0.26, 'sine', 0.09, 44, 0.03);
+      this.playNoiseBurst(0.16, 950, 'lowpass', 0.06, 0.02, 1.2, 120);
+    }
   }
 
   public playPowerThump(): void {
     if (!this.settings.sfxEnabled) return;
-    this.playTone(92, 0.14, 'sine', 0.22, 38);
-    this.playNoiseBurst(0.045, 220, 'lowpass', 0.1, 0, 0.8);
+    this.playTone(88, 0.14, 'sine', 0.2, 38);
+    this.playNoiseBurst(0.045, 220, 'lowpass', 0.09, 0, 0.8);
+  }
+
+  public playCartFrictionTick(): void {
+    if (!this.settings.sfxEnabled) return;
+    // Subtle textured ABS plastic guide-rail scrape during manual drag
+    this.playNoiseBurst(0.04, 1550, 'bandpass', 0.055, 0, 1.8, 1250);
   }
 
   public playCartEject(): void {
     if (!this.settings.sfxEnabled) return;
-    // Mechanical unlatch snap + upward rail friction slide
-    this.playNoiseBurst(0.028, 2900, 'bandpass', 0.18, 0, 2.5);
-    this.playTone(620, 0.03, 'triangle', 0.09, 320);
-    this.playNoiseBurst(0.14, 1400, 'bandpass', 0.11, 0.035, 1.4);
-    this.playTone(240, 0.12, 'triangle', 0.06, 460, 0.04);
+    // Mechanical unlatch click + textured plastic friction slide upward out the top
+    this.playNoiseBurst(0.024, 3100, 'bandpass', 0.19, 0, 2.6);
+    this.playTone(620, 0.026, 'triangle', 0.1, 310);
+    this.playNoiseBurst(0.18, 1200, 'bandpass', 0.14, 0.03, 1.5, 2100);
+    this.playTone(210, 0.15, 'triangle', 0.06, 480, 0.035);
   }
 
   public playCartInsert(): void {
     if (!this.settings.sfxEnabled) return;
-    // Downward rail slide + weighty bottom latch thunk
-    this.playNoiseBurst(0.12, 1100, 'bandpass', 0.11, 0, 1.4);
-    this.playTone(360, 0.1, 'triangle', 0.06, 170, 0);
-    this.playNoiseBurst(0.045, 520, 'lowpass', 0.24, 0.12, 1.1);
-    this.playTone(130, 0.09, 'sine', 0.26, 48, 0.12);
-    this.playNoiseBurst(0.02, 3400, 'bandpass', 0.16, 0.145, 3.0);
+    // Stage 1: Textured plastic friction slide down the top channel
+    this.playNoiseBurst(0.15, 1650, 'bandpass', 0.13, 0, 1.5, 920);
+    this.playTone(340, 0.12, 'triangle', 0.055, 160, 0);
+    // Stage 2: Solid mechanical "KA-CHUNK" seating lock into 32-pin connector
+    // "KA-" latch pre-click
+    this.playNoiseBurst(0.022, 2700, 'bandpass', 0.2, 0.135, 2.8);
+    this.playTone(540, 0.022, 'triangle', 0.12, 240, 0.135);
+    // "-CHUNK" deep resonant housing lock thump
+    this.playNoiseBurst(0.055, 480, 'lowpass', 0.28, 0.165, 1.0);
+    this.playTone(132, 0.11, 'sine', 0.3, 44, 0.165);
+    this.playNoiseBurst(0.018, 3600, 'bandpass', 0.18, 0.185, 3.2);
   }
 
   public playBootChime(): void {
