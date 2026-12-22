@@ -11,6 +11,7 @@ const LS_FALLBACK_PREFIX = 'pocket01_ls:';
 export const DEFAULT_CONSOLE_CONFIG: ConsoleConfig = {
   themeId: DEFAULT_THEME_ID,
   activeCartId: 'aa-001-relic-keeper',
+  displayContrast: 0,
   audio: {
     masterVolume: 0.72,
     sfxEnabled: true,
@@ -117,9 +118,14 @@ function normalizeConfig(raw: Record<string, unknown> | null): ConsoleConfig {
   const rawAudio = (raw.audio && typeof raw.audio === 'object' ? raw.audio : {}) as Partial<
     ConsoleConfig['audio']
   >;
+  const rawContrast = Number(raw.displayContrast);
+  const displayContrast = Number.isFinite(rawContrast)
+    ? Math.max(-4, Math.min(4, Math.round(rawContrast)))
+    : 0;
   return {
     themeId: candidateThemeId,
     activeCartId,
+    displayContrast,
     audio: {
       ...DEFAULT_CONSOLE_CONFIG.audio,
       ...rawAudio,

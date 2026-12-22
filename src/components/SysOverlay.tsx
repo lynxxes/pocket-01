@@ -56,11 +56,11 @@ export const SysOverlay: React.FC<SysOverlayProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/68 p-2.5 backdrop-blur-[3px] sm:items-center"
+      className="fixed inset-0 z-40 flex items-end justify-center bg-black/62 p-2.5 pr-8 backdrop-blur-[2px] sm:items-center sm:p-2.5"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[86dvh] w-full max-w-[430px] flex-col overflow-hidden rounded-[18px] border border-white/14 bg-[#15171B]/96 text-[#E6E9EF] shadow-[0_24px_60px_rgba(0,0,0,0.88)]"
+        className="flex max-h-[82dvh] w-full max-w-[392px] flex-col overflow-hidden rounded-[18px] border border-white/14 bg-[#15171B]/95 text-[#E6E9EF] shadow-[0_24px_60px_rgba(0,0,0,0.88)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Bar */}
@@ -154,8 +154,8 @@ export const SysOverlay: React.FC<SysOverlayProps> = ({
                 <h3 className="text-[9.5px] font-extrabold tracking-[0.18em] text-white/65 uppercase">
                   HARDWARE THEMES (20)
                 </h3>
-                <span className="text-[8px] tracking-[0.12em] text-white/40 uppercase">
-                  SHELL + OPTIC PAIRED
+                <span className="text-[7.5px] tracking-[0.12em] text-amber-300/80 uppercase">
+                  ROLL JOG • CLICK OK
                 </span>
               </div>
 

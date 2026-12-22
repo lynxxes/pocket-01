@@ -8,9 +8,11 @@ import type {
   UnifiedHardwareTheme,
 } from '../engine/types';
 import { SCREEN_HEIGHT, SCREEN_WIDTH } from '../engine/types';
+import { KnurledJogWheel } from './KnurledJogWheel';
 
 interface PocketConsoleProps {
   theme: UnifiedHardwareTheme;
+  displayContrast: number;
   powerOn: boolean;
   phase: ConsolePhase;
   cartridges: Cartridge[];
@@ -22,6 +24,10 @@ interface PocketConsoleProps {
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
   onButtonChange: (btn: ButtonName, pressed: boolean, source?: 'touch' | 'key') => void;
   onCanvasTap: (x: number, y: number) => void;
+  onJogTick: (delta: 1 | -1) => void;
+  onJogPress: () => void;
+  onJogPressStart: () => void;
+  onJogPressEnd: () => void;
   onTogglePower: () => void;
   onOpenSys: () => void;
   onFlipDevice: (toBack: boolean) => void;
@@ -142,6 +148,7 @@ const ChassisSurfaceOverlays: React.FC<{ theme: UnifiedHardwareTheme }> = ({ the
 
 export const PocketConsole: React.FC<PocketConsoleProps> = ({
   theme,
+  displayContrast,
   powerOn,
   phase,
   cartridges,
@@ -153,6 +160,10 @@ export const PocketConsole: React.FC<PocketConsoleProps> = ({
   canvasRef,
   onButtonChange,
   onCanvasTap,
+  onJogTick,
+  onJogPress,
+  onJogPressStart,
+  onJogPressEnd,
   onTogglePower,
   onOpenSys,
   onFlipDevice,
@@ -168,6 +179,12 @@ export const PocketConsole: React.FC<PocketConsoleProps> = ({
 
   // Per-button active pointer tracking to suppress double-firing
   const buttonPointersRef = useRef<Partial<Record<ButtonName, number>>>({});
+
+  // Shared 1:1 knurl texture scroll offset (synced across Front Right & Rear Left mirrored wheels)
+  const [knurlOffset, setKnurlOffset] = useState(0);
+  const handleKnurlScroll = useCallback((deltaPx: number) => {
+    setKnurlOffset((prev) => prev + deltaPx);
+  }, []);
 
   // Top-loading rear cartridge drag-up state
   const [pullOffsetY, setPullOffsetY] = useState(0);
@@ -376,11 +393,19 @@ export const PocketConsole: React.FC<PocketConsoleProps> = ({
       ? 'block pointer-events-auto'
       : 'hidden pointer-events-none';
 
+  const contrastFilter =
+    displayContrast === 0
+      ? undefined
+      : `contrast(${(1 + displayContrast * 0.085).toFixed(2)}) brightness(${(
+          1 +
+          displayContrast * 0.055
+        ).toFixed(2)})`;
+
   return (
     <div className="relative flex h-[100dvh] w-[100vw] items-center justify-center overflow-hidden bg-[#0B0C0E] sm:py-2">
-      {/* Strictly vertical portrait Playdate x Game Boy monolith (max-width 430px, 100dvh) */}
+      {/* Strictly vertical portrait Playdate x Game Boy monolith (max-width 430px, 100dvh, 4px safe rail for 3.5px jog wheel protrusion) */}
       <div
-        className={`relative h-full w-full max-w-[430px] ${
+        className={`relative h-full w-full max-w-[430px] px-[4px] ${
           isFlipping ? 'pocket-flip-stage-active' : ''
         }`}
       >
@@ -396,238 +421,240 @@ export const PocketConsole: React.FC<PocketConsoleProps> = ({
              ============================================================ */}
           <div
             aria-hidden={flipped}
-            className={`pocket-machined-shell absolute inset-0 flex h-full w-full flex-col overflow-hidden border-0 sm:rounded-[14px] sm:border ${frontFaceVisibility}`}
-            style={chassisStyle}
+            className={`absolute inset-0 flex h-full w-full flex-col ${frontFaceVisibility}`}
           >
-            <ChassisSurfaceOverlays theme={theme} />
-
-            {/* Four Signature Machined Recessed Corner Hex/Torx Bolts (Playdate-style tight corners) */}
-            <HexBoltWell className="absolute top-2 left-2 z-20" />
-            <HexBoltWell className="absolute top-2 right-2 z-20" />
-            <HexBoltWell className="absolute right-2 bottom-2 z-20" />
-
-            {/* Playdate-Style Recessed Corner Lanyard Eyelet (Bottom-Left) */}
+            {/* Clipped Machined Chassis Shell (Keeps grain/rails clipped while allowing right-edge Jog Wheel to protrude 3.5px) */}
             <div
-              aria-hidden="true"
-              className="lanyard-eyelet pointer-events-none absolute bottom-2.5 left-2.5 z-20 flex h-[18px] w-[18px] items-center justify-center rounded-full border border-black/45 bg-black/55"
+              className="pocket-machined-shell relative flex h-full w-full flex-col overflow-hidden border-0 sm:rounded-[14px] sm:border"
+              style={chassisStyle}
             >
-              <span className="h-[10px] w-[10px] rounded-full bg-[#0B0C0E] shadow-[inset_0_2px_4px_rgba(0,0,0,0.95)]" />
-            </div>
+              <ChassisSurfaceOverlays theme={theme} />
 
-            {/* Minimal Chamfered Ergonomic Side Grip Rails */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute bottom-[14%] left-0 z-10 flex h-[30%] w-[8px] flex-col justify-center rounded-r-[5px] border-y border-r border-black/35 bg-black/14 shadow-[inset_-2px_0_4px_rgba(0,0,0,0.45),1px_0_0_rgba(255,255,255,0.14)]"
-            >
-              <div className="grip-rail-ridges mx-auto h-[84%] w-[4.5px] rounded-full opacity-90" />
-            </div>
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute right-0 bottom-[14%] z-10 flex h-[30%] w-[8px] flex-col justify-center rounded-l-[5px] border-y border-l border-black/35 bg-black/14 shadow-[inset_2px_0_4px_rgba(0,0,0,0.45),-1px_0_0_rgba(255,255,255,0.14)]"
-            >
-              <div className="grip-rail-ridges mx-auto h-[84%] w-[4.5px] rounded-full opacity-90" />
-            </div>
+              {/* Four Signature Machined Recessed Corner Hex/Torx Bolts (Playdate-style tight corners) */}
+              <HexBoltWell className="absolute top-2 left-2 z-20" />
+              <HexBoltWell className="absolute top-2 right-2 z-20" />
+              <HexBoltWell className="absolute right-2 bottom-2 z-20" />
 
-            {/* TOP EDGE — Integrated Protruding Cartridge Lip & Flip Trigger (↻ FLIP) */}
-            <div
-              className="relative z-20 flex w-full justify-center"
-              style={{ paddingTop: 'env(safe-area-inset-top)' }}
-            >
-              <button
-                type="button"
-                onClick={() => onFlipDevice(true)}
-                aria-label="Flip console to rear cartridge bay"
-                className="group flex h-[24px] w-[76%] max-w-[320px] cursor-pointer touch-none items-center justify-between rounded-b-[8px] border-x border-b border-black/80 px-2.5 shadow-[inset_0_3px_7px_rgba(0,0,0,0.88),0_1.5px_0_rgba(255,255,255,0.18)] transition-all hover:brightness-110 focus:outline-none"
-                style={{ backgroundColor: activeCartridge?.shellColor ?? theme.slotBg }}
+              {/* Playdate-Style Recessed Corner Lanyard Eyelet (Bottom-Left) */}
+              <div
+                aria-hidden="true"
+                className="lanyard-eyelet pointer-events-none absolute bottom-2.5 left-2.5 z-20 flex h-[18px] w-[18px] items-center justify-center rounded-full border border-black/45 bg-black/55"
               >
-                <span className="cartridge-ribs h-[10px] w-7 rounded-sm opacity-80" />
-                <span className="truncate px-1.5 text-[8px] font-extrabold tracking-[0.15em] text-[#E8ECF2]/92 uppercase">
-                  {activeCartridge
-                    ? `${activeCartridge.code} // ${activeCartridge.title}`
-                    : 'EMPTY BAY // LOAD CART'}
-                </span>
-                <span className="shrink-0 rounded bg-black/45 px-1.5 py-[1px] text-[7.5px] font-black tracking-[0.14em] text-amber-300 group-hover:bg-amber-400 group-hover:text-black">
-                  ↻ FLIP
-                </span>
-              </button>
-            </div>
+                <span className="h-[10px] w-[10px] rounded-full bg-[#0B0C0E] shadow-[inset_0_2px_4px_rgba(0,0,0,0.95)]" />
+              </div>
 
-            {/* Main Vertical Interior Layout */}
-            <div className="relative z-10 flex min-h-0 flex-1 flex-col justify-between px-4 pt-2 pb-[max(16px,env(safe-area-inset-bottom))]">
-              {/* HEADER STRIP: Micro-Engineered Brand (Left) | SYS + Slide Power Switch (Right) */}
-              <div className="flex shrink-0 items-center justify-between gap-2 px-1">
-                <div className="flex flex-col leading-none">
-                  <div className="flex items-center gap-1.5">
+              {/* Minimal Chamfered Ergonomic Side Grip Rail (Left edge; right edge hosts the signature Knurled Jog Wheel!) */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-[14%] left-0 z-10 flex h-[30%] w-[8px] flex-col justify-center rounded-r-[5px] border-y border-r border-black/35 bg-black/14 shadow-[inset_-2px_0_4px_rgba(0,0,0,0.45),1px_0_0_rgba(255,255,255,0.14)]"
+              >
+                <div className="grip-rail-ridges mx-auto h-[84%] w-[4.5px] rounded-full opacity-90" />
+              </div>
+
+              {/* TOP EDGE — Integrated Protruding Cartridge Lip & Flip Trigger (↻ FLIP) */}
+              <div
+                className="relative z-20 flex w-full justify-center"
+                style={{ paddingTop: 'env(safe-area-inset-top)' }}
+              >
+                <button
+                  type="button"
+                  onClick={() => onFlipDevice(true)}
+                  aria-label="Flip console to rear cartridge bay"
+                  className="group flex h-[24px] w-[76%] max-w-[320px] cursor-pointer touch-none items-center justify-between rounded-b-[8px] border-x border-b border-black/80 px-2.5 shadow-[inset_0_3px_7px_rgba(0,0,0,0.88),0_1.5px_0_rgba(255,255,255,0.18)] transition-all hover:brightness-110 focus:outline-none"
+                  style={{ backgroundColor: activeCartridge?.shellColor ?? theme.slotBg }}
+                >
+                  <span className="cartridge-ribs h-[10px] w-7 rounded-sm opacity-80" />
+                  <span className="truncate px-1.5 text-[8px] font-extrabold tracking-[0.15em] text-[#E8ECF2]/92 uppercase">
+                    {activeCartridge
+                      ? `${activeCartridge.code} // ${activeCartridge.title}`
+                      : 'EMPTY BAY // LOAD CART'}
+                  </span>
+                  <span className="shrink-0 rounded bg-black/45 px-1.5 py-[1px] text-[7.5px] font-black tracking-[0.14em] text-amber-300 group-hover:bg-amber-400 group-hover:text-black">
+                    ↻ FLIP
+                  </span>
+                </button>
+              </div>
+
+              {/* Main Vertical Interior Layout */}
+              <div className="relative z-10 flex min-h-0 flex-1 flex-col justify-between px-4 pt-2 pb-[max(16px,env(safe-area-inset-bottom))]">
+                {/* HEADER STRIP: Micro-Engineered Brand (Left) | SYS + Slide Power Switch (Right) */}
+                <div className="flex shrink-0 items-center justify-between gap-2 px-1">
+                  <div className="flex flex-col leading-none">
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className="inline-block h-[8px] w-[11px] rounded-[1px]"
+                        style={{
+                          backgroundColor: theme.textColor,
+                          clipPath:
+                            'polygon(0% 15%, 100% 15%, 82% 55%, 68% 55%, 82% 100%, 18% 100%, 32% 55%, 18% 55%)',
+                        }}
+                      />
+                      <span
+                        className="text-[13.5px] font-black tracking-[0.18em] uppercase"
+                        style={{
+                          color: theme.textColor,
+                          textShadow: `0 1px 0 ${theme.textShadow}`,
+                        }}
+                      >
+                        POCKET-01
+                      </span>
+                    </div>
                     <span
-                      className="inline-block h-[8px] w-[11px] rounded-[1px]"
-                      style={{
-                        backgroundColor: theme.textColor,
-                        clipPath:
-                          'polygon(0% 15%, 100% 15%, 82% 55%, 68% 55%, 82% 100%, 18% 100%, 32% 55%, 18% 55%)',
-                      }}
-                    />
-                    <span
-                      className="text-[13.5px] font-black tracking-[0.18em] uppercase"
+                      className="mt-[3px] text-[7px] font-bold tracking-[0.2em] uppercase opacity-72"
                       style={{
                         color: theme.textColor,
                         textShadow: `0 1px 0 ${theme.textShadow}`,
                       }}
                     >
-                      POCKET-01
+                      ANVIL &amp; ALTAR // 2-BIT
                     </span>
                   </div>
-                  <span
-                    className="mt-[3px] text-[7px] font-bold tracking-[0.2em] uppercase opacity-72"
-                    style={{ color: theme.textColor, textShadow: `0 1px 0 ${theme.textShadow}` }}
-                  >
-                    ANVIL &amp; ALTAR // 2-BIT
-                  </span>
-                </div>
 
-                {/* Right Controls: SYS + Heavy Mechanical Slide Power Switch */}
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={onOpenSys}
-                    aria-label="Open System Menu"
-                    className={`flex h-[25px] cursor-pointer touch-none items-center gap-1.5 rounded-[5px] border px-2.5 transition-all focus:outline-none ${
-                      sysOpen
-                        ? 'translate-y-[1px] border-amber-400/50 bg-[#181A1F] shadow-[inset_0_2px_5px_rgba(0,0,0,0.92)]'
-                        : 'border-black/80 bg-gradient-to-b from-[#3C4049] to-[#21242B] shadow-[0_2px_5px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.22)] hover:brightness-110'
-                    }`}
-                  >
-                    <span
-                      className={`h-[4px] w-[4px] rounded-full ${
-                        sysOpen
-                          ? 'bg-amber-400 shadow-[0_0_5px_rgba(251,191,36,0.95)]'
-                          : 'bg-white/40'
-                      }`}
-                    />
-                    <span className="text-[8px] font-extrabold tracking-[0.16em] text-[#E6E9EF] uppercase">
-                      SYS
-                    </span>
-                  </button>
-
-                  <div className="flex items-center gap-1">
-                    <span
-                      className="text-[6.5px] font-extrabold tracking-[0.12em] uppercase opacity-65"
-                      style={{ color: theme.textColor }}
-                    >
-                      OFF
-                    </span>
+                  {/* Right Controls: SYS + Heavy Mechanical Slide Power Switch */}
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={onTogglePower}
-                      role="switch"
-                      aria-checked={powerOn}
-                      aria-label="Console Power Switch"
-                      className="relative flex h-[23px] w-[44px] cursor-pointer touch-none items-center rounded-full border border-black/85 p-[2px] shadow-[inset_0_3px_6px_rgba(0,0,0,0.95),0_1px_0_rgba(255,255,255,0.18)] transition-colors duration-150 focus:outline-none"
-                      style={{
-                        background: powerOn
-                          ? 'linear-gradient(90deg, #E65D14 0%, #FF7F24 58%, #181A1E 66%)'
-                          : '#16181C',
-                      }}
+                      onClick={onOpenSys}
+                      aria-label="Open System Menu"
+                      className={`flex h-[25px] cursor-pointer touch-none items-center gap-1.5 rounded-[5px] border px-2.5 transition-all focus:outline-none ${
+                        sysOpen
+                          ? 'translate-y-[1px] border-amber-400/50 bg-[#181A1F] shadow-[inset_0_2px_5px_rgba(0,0,0,0.92)]'
+                          : 'border-black/80 bg-gradient-to-b from-[#3C4049] to-[#21242B] shadow-[0_2px_5px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.22)] hover:brightness-110'
+                      }`}
                     >
                       <span
-                        className={`relative z-10 flex h-[17px] w-[21px] items-center justify-center rounded-full border border-white/15 bg-gradient-to-b from-[#4A4F5A] to-[#1E2128] shadow-[0_2px_4px_rgba(0,0,0,0.85),inset_0_1px_1px_rgba(255,255,255,0.3)] transition-transform duration-150 ${
-                          powerOn ? 'translate-x-[17px]' : 'translate-x-0'
+                        className={`h-[4px] w-[4px] rounded-full ${
+                          sysOpen
+                            ? 'bg-amber-400 shadow-[0_0_5px_rgba(251,191,36,0.95)]'
+                            : 'bg-white/40'
                         }`}
-                      >
-                        <span className="flex gap-[2px]">
-                          <span className="h-[8px] w-[1px] bg-white/35" />
-                          <span className="h-[8px] w-[1px] bg-white/35" />
-                          <span className="h-[8px] w-[1px] bg-white/35" />
-                        </span>
+                      />
+                      <span className="text-[8px] font-extrabold tracking-[0.16em] text-[#E6E9EF] uppercase">
+                        SYS
                       </span>
                     </button>
-                    <span
-                      className="text-[6.5px] font-extrabold tracking-[0.12em] uppercase"
-                      style={{
-                        color: powerOn ? '#FF8A2B' : theme.textColor,
-                        opacity: powerOn ? 1 : 0.65,
-                      }}
-                    >
-                      ON
-                    </span>
-                  </div>
-                </div>
-              </div>
 
-              {/* THICK STEPPED DARK-GRAPHITE PROTECTIVE LENS BEZEL (Playdate tight radius + integrated left PWR LED) */}
-              <div className="my-2 flex min-h-0 flex-1 items-center justify-center">
-                <div
-                  className="bezel-stepped-outer relative flex max-h-full w-full items-center rounded-[12px] rounded-br-[22px] border-2 border-[#0D0F11] bg-gradient-to-b from-[#25292E] via-[#1A1D21] to-[#131518] py-2.5 pr-3 pl-2"
-                  style={{
-                    maxWidth: 'min(100%, calc((100dvh - 335px) * 1.56))',
-                  }}
-                >
-                  {/* Integrated Recessed PWR LED inside Left Bezel */}
-                  <div className="mr-2 flex shrink-0 flex-col items-center justify-center gap-1.5 self-stretch">
-                    <div className="flex h-[17px] w-[17px] items-center justify-center rounded-full bg-black/85 shadow-[inset_0_2px_4px_rgba(0,0,0,0.95),0_1px_0_rgba(255,255,255,0.08)]">
+                    <div className="flex items-center gap-1">
                       <span
-                        className="block h-[8.5px] w-[8.5px] rounded-full border border-black/75 transition-all duration-200"
+                        className="text-[6.5px] font-extrabold tracking-[0.12em] uppercase opacity-65"
+                        style={{ color: theme.textColor }}
+                      >
+                        OFF
+                      </span>
+                      <button
+                        type="button"
+                        onClick={onTogglePower}
+                        role="switch"
+                        aria-checked={powerOn}
+                        aria-label="Console Power Switch"
+                        className="relative flex h-[23px] w-[44px] cursor-pointer touch-none items-center rounded-full border border-black/85 p-[2px] shadow-[inset_0_3px_6px_rgba(0,0,0,0.95),0_1px_0_rgba(255,255,255,0.18)] transition-colors duration-150 focus:outline-none"
                         style={{
-                          backgroundColor: pwrLedActive ? theme.ledColor : '#27292D',
-                          boxShadow: pwrLedActive
-                            ? `0 0 10px 2.5px ${theme.ledGlow}, inset 0 1.5px 2px rgba(255,255,255,0.8)`
-                            : 'inset 0 2px 3px rgba(0,0,0,0.92)',
+                          background: powerOn
+                            ? 'linear-gradient(90deg, #E65D14 0%, #FF7F24 58%, #181A1E 66%)'
+                            : '#16181C',
                         }}
-                      />
-                    </div>
-                    <span className="text-[6px] font-black tracking-[0.15em] text-white/45 uppercase">
-                      PWR
-                    </span>
-                    <span className="flex flex-col items-center gap-[2px] opacity-30">
-                      <span className="h-[1px] w-[5px] rounded-full bg-white/70" />
-                      <span className="h-[1px] w-[8px] rounded-full bg-white/50" />
-                      <span className="h-[1px] w-[4px] rounded-full bg-white/35" />
-                    </span>
-                  </div>
-
-                  {/* Inner Recessed 2-Bit Glass Screen Well */}
-                  <div className="bezel-stepped-inner relative flex-1 overflow-hidden rounded-[7px] border border-black bg-[#101214] p-[3.5px]">
-                    <div
-                      className="relative aspect-[3/2] w-full overflow-hidden rounded-[4px] border border-black"
-                      style={{
-                        backgroundColor: pwrLedActive ? theme.colors[0] : '#1A1E18',
-                      }}
-                    >
-                      <canvas
-                        ref={canvasRef}
-                        width={SCREEN_WIDTH * 2}
-                        height={SCREEN_HEIGHT * 2}
-                        onPointerDown={handleCanvasPointerDown}
-                        className={`pixel-canvas block h-full w-full ${
-                          phase === 'powering-off'
-                            ? 'animate-lcd-poweroff'
-                            : powerOn
-                              ? 'opacity-100 transition-opacity duration-150'
-                              : 'opacity-0'
-                        }`}
-                      />
-
-                      {!powerOn && phase === 'off' && (
-                        <div
-                          className="pointer-events-none absolute inset-0 flex items-center justify-center"
-                          style={{
-                            background:
-                              'linear-gradient(135deg, rgba(255,255,255,0.05) 0%, rgba(0,0,0,0) 45%, rgba(0,0,0,0.28) 100%)',
-                          }}
+                      >
+                        <span
+                          className={`relative z-10 flex h-[17px] w-[21px] items-center justify-center rounded-full border border-white/15 bg-gradient-to-b from-[#4A4F5A] to-[#1E2128] shadow-[0_2px_4px_rgba(0,0,0,0.85),inset_0_1px_1px_rgba(255,255,255,0.3)] transition-transform duration-150 ${
+                            powerOn ? 'translate-x-[17px]' : 'translate-x-0'
+                          }`}
                         >
-                          <span className="text-[9px] font-bold tracking-[0.22em] text-white/15 uppercase">
-                            POWER OFF
+                          <span className="flex gap-[2px]">
+                            <span className="h-[8px] w-[1px] bg-white/35" />
+                            <span className="h-[8px] w-[1px] bg-white/35" />
+                            <span className="h-[8px] w-[1px] bg-white/35" />
                           </span>
-                        </div>
-                      )}
-
-                      <div
-                        className={`pointer-events-none absolute inset-0 ${SCREEN_OVERLAY_CLASS[theme.screenTypeId]}`}
-                      />
-                      <div className="lens-glass-sheen pointer-events-none absolute inset-0" />
+                        </span>
+                      </button>
+                      <span
+                        className="text-[6.5px] font-extrabold tracking-[0.12em] uppercase"
+                        style={{
+                          color: powerOn ? '#FF8A2B' : theme.textColor,
+                          opacity: powerOn ? 1 : 0.65,
+                        }}
+                      >
+                        ON
+                      </span>
                     </div>
                   </div>
                 </div>
-              </div>
+
+                {/* THICK STEPPED DARK-GRAPHITE PROTECTIVE LENS BEZEL (Playdate tight radius + integrated left PWR LED) */}
+                <div className="my-2 flex min-h-0 flex-1 items-center justify-center">
+                  <div
+                    className="bezel-stepped-outer relative flex max-h-full w-full items-center rounded-[12px] rounded-br-[22px] border-2 border-[#0D0F11] bg-gradient-to-b from-[#25292E] via-[#1A1D21] to-[#131518] py-2.5 pr-3 pl-2"
+                    style={{
+                      maxWidth: 'min(100%, calc((100dvh - 335px) * 1.56))',
+                    }}
+                  >
+                    {/* Integrated Recessed PWR LED inside Left Bezel */}
+                    <div className="mr-2 flex shrink-0 flex-col items-center justify-center gap-1.5 self-stretch">
+                      <div className="flex h-[17px] w-[17px] items-center justify-center rounded-full bg-black/85 shadow-[inset_0_2px_4px_rgba(0,0,0,0.95),0_1px_0_rgba(255,255,255,0.08)]">
+                        <span
+                          className="block h-[8.5px] w-[8.5px] rounded-full border border-black/75 transition-all duration-200"
+                          style={{
+                            backgroundColor: pwrLedActive ? theme.ledColor : '#27292D',
+                            boxShadow: pwrLedActive
+                              ? `0 0 10px 2.5px ${theme.ledGlow}, inset 0 1.5px 2px rgba(255,255,255,0.8)`
+                              : 'inset 0 2px 3px rgba(0,0,0,0.92)',
+                          }}
+                        />
+                      </div>
+                      <span className="text-[6px] font-black tracking-[0.15em] text-white/45 uppercase">
+                        PWR
+                      </span>
+                      <span className="flex flex-col items-center gap-[2px] opacity-30">
+                        <span className="h-[1px] w-[5px] rounded-full bg-white/70" />
+                        <span className="h-[1px] w-[8px] rounded-full bg-white/50" />
+                        <span className="h-[1px] w-[4px] rounded-full bg-white/35" />
+                      </span>
+                    </div>
+
+                    {/* Inner Recessed 2-Bit Glass Screen Well */}
+                    <div className="bezel-stepped-inner relative flex-1 overflow-hidden rounded-[7px] border border-black bg-[#101214] p-[3.5px]">
+                      <div
+                        className="relative aspect-[3/2] w-full overflow-hidden rounded-[4px] border border-black"
+                        style={{
+                          backgroundColor: pwrLedActive ? theme.colors[0] : '#1A1E18',
+                        }}
+                      >
+                        <canvas
+                          ref={canvasRef}
+                          width={SCREEN_WIDTH * 2}
+                          height={SCREEN_HEIGHT * 2}
+                          onPointerDown={handleCanvasPointerDown}
+                          style={{ filter: contrastFilter }}
+                          className={`pixel-canvas block h-full w-full ${
+                            phase === 'powering-off'
+                              ? 'animate-lcd-poweroff'
+                              : powerOn
+                                ? 'opacity-100 transition-opacity duration-150'
+                                : 'opacity-0'
+                          }`}
+                        />
+
+                        {!powerOn && phase === 'off' && (
+                          <div
+                            className="pointer-events-none absolute inset-0 flex items-center justify-center"
+                            style={{
+                              background:
+                                'linear-gradient(135deg, rgba(255,255,255,0.05) 0%, rgba(0,0,0,0) 45%, rgba(0,0,0,0.28) 100%)',
+                            }}
+                          >
+                            <span className="text-[9px] font-bold tracking-[0.22em] text-white/15 uppercase">
+                              POWER OFF
+                            </span>
+                          </div>
+                        )}
+
+                        <div
+                          className={`pointer-events-none absolute inset-0 ${SCREEN_OVERLAY_CLASS[theme.screenTypeId]}`}
+                        />
+                        <div className="lens-glass-sheen pointer-events-none absolute inset-0" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
 
               {/* LOWER CONTROL DECK — +20% OVERSIZED UNIFIED D-PAD, ETCHED A/B, PILLS & CIRCULAR SPEAKER */}
               <div className="mt-1 flex shrink-0 flex-col gap-3">
@@ -929,6 +956,19 @@ export const PocketConsole: React.FC<PocketConsoleProps> = ({
                 </div>
               </div>
             </div>
+            </div>
+
+            {/* SIGNATURE HARDWARE MECHANISM: Right-Edge Precision-Machined Knurled Jog Wheel */}
+            <KnurledJogWheel
+              side="right"
+              knurlOffset={knurlOffset}
+              onKnurlScroll={handleKnurlScroll}
+              onJogTick={onJogTick}
+              onJogPress={onJogPress}
+              onJogPressStart={onJogPressStart}
+              onJogPressEnd={onJogPressEnd}
+              className="absolute top-[57%] -right-[10px] z-50 -translate-y-1/2"
+            />
           </div>
 
           {/* ============================================================
@@ -936,8 +976,20 @@ export const PocketConsole: React.FC<PocketConsoleProps> = ({
              ============================================================ */}
           <div
             aria-hidden={!flipped}
-            className={`absolute inset-0 flex h-full w-full flex-col overflow-hidden bg-[#0D0F12] sm:rounded-[14px] ${backFaceVisibility}`}
+            className={`absolute inset-0 flex h-full w-full flex-col overflow-visible bg-[#0D0F12] sm:rounded-[14px] ${backFaceVisibility}`}
           >
+            {/* Mirrored Left-Edge Knurled Jog Wheel for 3D Flip Physical Consistency */}
+            <KnurledJogWheel
+              side="left"
+              knurlOffset={knurlOffset}
+              onKnurlScroll={handleKnurlScroll}
+              onJogTick={onJogTick}
+              onJogPress={onJogPress}
+              onJogPressStart={onJogPressStart}
+              onJogPressEnd={onJogPressEnd}
+              className="absolute top-[57%] -left-[10px] z-30 -translate-y-1/2"
+            />
+
             {/* UPPER REAR BACKPLATE: Molded Hardware Shell with Widened Top-Load Channel & Recessed Battery/Service Bay */}
             <div
               className="pocket-machined-shell relative flex min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-b-[16px] border-b-2 border-black/85 sm:rounded-t-[14px] sm:border-x sm:border-t"

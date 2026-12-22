@@ -435,6 +435,54 @@
   animation: topLoadPullOut 260ms ease-in forwards;
 }
 
+/* --- Precision-Machined Diamond-Knurled Jog Wheel --- */
+
+.jog-metal-cylinder {
+  background: linear-gradient(
+    90deg,
+    #4c5159 0%,
+    #9ca3ae 28%,
+    #d4dae2 56%,
+    #a8b0bc 78%,
+    #636973 100%
+  );
+}
+
+.jog-knurl-pattern {
+  background-image:
+    repeating-linear-gradient(
+      45deg,
+      rgba(15, 18, 22, 0.56) 0px,
+      rgba(15, 18, 22, 0.56) 1.5px,
+      rgba(255, 255, 255, 0.28) 1.5px,
+      rgba(255, 255, 255, 0.28) 2.5px,
+      transparent 2.5px,
+      transparent 5.5px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(15, 18, 22, 0.52) 0px,
+      rgba(15, 18, 22, 0.52) 1.5px,
+      rgba(255, 255, 255, 0.24) 1.5px,
+      rgba(255, 255, 255, 0.24) 2.5px,
+      transparent 2.5px,
+      transparent 5.5px
+    );
+  background-size: 100% 11px;
+}
+
+.jog-cylinder-shading {
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.78) 0%,
+    rgba(0, 0, 0, 0.28) 14%,
+    rgba(255, 255, 255, 0.28) 32%,
+    rgba(255, 255, 255, 0.08) 52%,
+    rgba(0, 0, 0, 0.34) 80%,
+    rgba(0, 0, 0, 0.84) 100%
+  );
+}
+
 .pocket-scroll::-webkit-scrollbar {
   width: 5px;
   height: 5px;

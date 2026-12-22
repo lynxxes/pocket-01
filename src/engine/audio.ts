@@ -296,6 +296,31 @@ export class PocketAudioEngine implements AudioSynth {
     }
   }
 
+  public playJogTick(delta: 1 | -1): void {
+    if (!this.settings.sfxEnabled) return;
+    // Directional metallic rotary encoder detent tick: slightly higher rolling up, lower rolling down
+    const pitchBase = delta > 0 ? 2780 : 2180;
+    const pingEnd = delta > 0 ? 1820 : 1380;
+    const filterFreq = delta > 0 ? 4400 : 3400;
+    this.playNoiseBurst(0.011, filterFreq, 'bandpass', 0.14, 0, 3.6);
+    this.playTone(pitchBase, 0.012, 'triangle', 0.075, pingEnd);
+    this.playTone(delta > 0 ? 480 : 380, 0.01, 'sine', 0.055, delta > 0 ? 290 : 210);
+  }
+
+  public playJogPress(down: boolean): void {
+    if (!this.settings.sfxEnabled) return;
+    if (down) {
+      // Heavier metallic tactile micro-switch click on inward jog press
+      this.playNoiseBurst(0.02, 4100, 'bandpass', 0.22, 0, 3.0);
+      this.playTone(1580, 0.018, 'triangle', 0.1, 640);
+      this.playTone(260, 0.024, 'sine', 0.13, 108);
+    } else {
+      // Softer metallic spring return tick on release
+      this.playNoiseBurst(0.014, 3100, 'bandpass', 0.085, 0, 2.6);
+      this.playTone(1120, 0.014, 'triangle', 0.048, 1540);
+    }
+  }
+
   public playPowerSwitch(on: boolean): void {
     if (!this.settings.sfxEnabled) return;
     // Heavy mechanical slide-switch CLACK

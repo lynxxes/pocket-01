@@ -246,13 +246,13 @@ export class RelicKeeperCartridge implements Cartridge {
 
   private updateTitle(input: InputState): void {
     const items = 3;
-    if (input.justPressed.up) {
+    if (input.justPressed.up || input.jogDelta > 0) {
       this.titleIndex = (this.titleIndex + items - 1) % items;
       this.ctx?.audio.playMoveCursor();
-    } else if (input.justPressed.down) {
+    } else if (input.justPressed.down || input.jogDelta < 0) {
       this.titleIndex = (this.titleIndex + 1) % items;
       this.ctx?.audio.playMoveCursor();
-    } else if (input.justPressed.a || input.justPressed.start) {
+    } else if (input.justPressed.a || input.justPressed.start || input.jogPressed) {
       this.ctx?.audio.playSelect();
       if (this.titleIndex === 0) this.switchMode('expedition');
       else if (this.titleIndex === 1) this.switchMode('room');
@@ -408,6 +408,25 @@ export class RelicKeeperCartridge implements Cartridge {
         this.cursorC = nc;
         this.ctx?.audio.playMoveCursor();
       }
+    }
+
+    // Knurled Jog Wheel: rapid cursor sweep across grid; inward press triggers Anvil Burst (if full) or selects/inspects
+    if (input.jogDelta !== 0) {
+      const total = GRID_SIZE * GRID_SIZE;
+      const flat = (this.cursorR * GRID_SIZE + this.cursorC - input.jogDelta + total) % total;
+      this.cursorR = Math.floor(flat / GRID_SIZE);
+      this.cursorC = flat % GRID_SIZE;
+      this.ctx?.audio.playMoveCursor();
+      return;
+    }
+
+    if (input.jogPressed) {
+      if (this.relicCharge >= 100) {
+        this.triggerRelicBurst();
+      } else {
+        this.handleTileSelect();
+      }
+      return;
     }
 
     if (input.justPressed.a) {
@@ -640,6 +659,24 @@ export class RelicKeeperCartridge implements Cartridge {
     const currentSlot = slots[this.gearSlotIndex];
     const items = GEAR_CATALOG.filter((g) => g.slot === currentSlot);
 
+    if (input.jogDelta !== 0) {
+      // Smoothly roll through items and wrap across Weapon -> Armor -> Talisman slots
+      const step = input.jogDelta > 0 ? -1 : 1;
+      const nextIdx = this.gearItemIndex + step;
+      if (nextIdx < 0) {
+        this.gearSlotIndex = (this.gearSlotIndex + 2) % 3;
+        const prevItems = GEAR_CATALOG.filter((g) => g.slot === slots[this.gearSlotIndex]);
+        this.gearItemIndex = prevItems.length - 1;
+      } else if (nextIdx >= items.length) {
+        this.gearSlotIndex = (this.gearSlotIndex + 1) % 3;
+        this.gearItemIndex = 0;
+      } else {
+        this.gearItemIndex = nextIdx;
+      }
+      this.ctx?.audio.playMoveCursor();
+      return;
+    }
+
     if (input.justPressed.left) {
       this.gearSlotIndex = (this.gearSlotIndex + 2) % 3;
       this.gearItemIndex = 0;
@@ -654,7 +691,7 @@ export class RelicKeeperCartridge implements Cartridge {
     } else if (input.justPressed.down) {
       this.gearItemIndex = (this.gearItemIndex + 1) % items.length;
       this.ctx?.audio.playMoveCursor();
-    } else if (input.justPressed.a) {
+    } else if (input.justPressed.a || input.jogPressed) {
       const target = items[this.gearItemIndex];
       const owned = this.save.ownedGearIds.includes(target.id);
       if (owned) {
@@ -691,13 +728,13 @@ export class RelicKeeperCartridge implements Cartridge {
 
   private updateRoom(input: InputState): void {
     const count = CURATOR_COLLECTIBLES.length;
-    if (input.justPressed.right || input.justPressed.down) {
+    if (input.justPressed.right || input.justPressed.down || input.jogDelta < 0) {
       this.roomIndex = (this.roomIndex + 1) % count;
       this.ctx?.audio.playMoveCursor();
-    } else if (input.justPressed.left || input.justPressed.up) {
+    } else if (input.justPressed.left || input.justPressed.up || input.jogDelta > 0) {
       this.roomIndex = (this.roomIndex + count - 1) % count;
       this.ctx?.audio.playMoveCursor();
-    } else if (input.justPressed.a) {
+    } else if (input.justPressed.a || input.jogPressed) {
       const target = CURATOR_COLLECTIBLES[this.roomIndex];
       const owned = this.save.restoredRelicIds.includes(target.id);
       if (owned) {

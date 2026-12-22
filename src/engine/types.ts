@@ -6,6 +6,10 @@ export interface InputState {
   held: Record<ButtonName, boolean>;
   justPressed: Record<ButtonName, boolean>;
   justReleased: Record<ButtonName, boolean>;
+  /** Discrete knurled jog wheel detent ticks this frame (+1 up, -1 down) */
+  jogDelta: number;
+  /** True on the frame the jog wheel is clicked inward */
+  jogPressed: boolean;
   /** Optional tap coordinate in native 240x160 canvas pixel space */
   tap: { x: number; y: number } | null;
 }
@@ -14,6 +18,8 @@ export interface AudioSynth {
   unlock: () => void;
   playButtonClick: (kind: 'action' | 'dpad' | 'pill' | 'sys') => void;
   playButtonRelease: (kind: 'action' | 'dpad' | 'pill' | 'sys') => void;
+  playJogTick: (delta: 1 | -1) => void;
+  playJogPress: (down: boolean) => void;
   playPowerSwitch: (on: boolean) => void;
   playPowerThump: () => void;
   playCartFrictionTick: () => void;
@@ -131,6 +137,7 @@ export interface AudioSettings {
 export interface ConsoleConfig {
   themeId: string;
   activeCartId: string | null;
+  displayContrast: number; // -4..+4 hardware contrast / backlight trim
   audio: AudioSettings;
 }
 

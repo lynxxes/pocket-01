@@ -10,6 +10,7 @@ import {
   renderEmptySlotOS,
 } from './engine/bootSequence';
 import { hapticEngine } from './engine/haptics';
+import { drawBox, drawMiniText, drawRect } from './engine/pixelFont';
 import {
   DEFAULT_CONSOLE_CONFIG,
   buildSavBlob,
@@ -21,7 +22,7 @@ import {
   saveCartridgeSave,
   saveConsoleConfig,
 } from './engine/storage';
-import { getUnifiedTheme } from './engine/themes';
+import { UNIFIED_THEMES, getUnifiedTheme } from './engine/themes';
 import {
   SCREEN_HEIGHT,
   SCREEN_WIDTH,
@@ -31,6 +32,7 @@ import {
   type ConsoleConfig,
   type ConsolePhase,
   type InputState,
+  type Palette2Bit,
 } from './engine/types';
 
 const ALL_BUTTONS: ButtonName[] = ['up', 'down', 'left', 'right', 'a', 'b', 'select', 'start'];
@@ -82,6 +84,33 @@ function buttonAudioKind(btn: ButtonName): 'action' | 'dpad' | 'pill' {
   return 'dpad';
 }
 
+function renderContrastOSD(
+  ctx: CanvasRenderingContext2D,
+  palette: Palette2Bit,
+  level: number,
+  isDarkEmissive?: boolean,
+): void {
+  const x = 40;
+  const y = SCREEN_HEIGHT - 26;
+  const w = 160;
+  const h = 18;
+  drawBox(ctx, x, y, w, h, palette, 0, 3, 2);
+  drawRect(ctx, x + 2, y + 2, w - 4, h - 4, palette, 1);
+
+  const label = isDarkEmissive ? 'BACKLIGHT' : 'CONTRAST';
+  drawMiniText(ctx, label, x + 6, y + 6, palette, 3);
+
+  // 9 discrete hardware segments (-4..+4 -> 1..9 filled)
+  const filled = Math.max(1, Math.min(9, level + 5));
+  const barX = x + 58;
+  for (let i = 0; i < 9; i++) {
+    drawRect(ctx, barX + i * 8, y + 5, 6, 8, palette, i < filled ? 3 : 0);
+  }
+
+  const sign = level > 0 ? `+${level}` : `${level}`;
+  drawMiniText(ctx, sign, x + w - 6, y + 6, palette, 3, 'right');
+}
+
 export const App: React.FC = () => {
   const [config, setConfig] = useState<ConsoleConfig>(DEFAULT_CONSOLE_CONFIG);
   const [hydrated, setHydrated] = useState(false);
@@ -103,6 +132,8 @@ export const App: React.FC = () => {
   const configRef = useRef<ConsoleConfig>(config);
   const phaseRef = useRef<ConsolePhase>(phase);
   const powerRef = useRef<boolean>(powerOn);
+  const sysOpenRef = useRef<boolean>(sysOpen);
+  const flippedRef = useRef<boolean>(flipped);
   const overlayOpenRef = useRef<boolean>(false);
 
   const heldRef = useRef<Record<ButtonName, boolean>>(emptyButtonMap());
@@ -118,6 +149,11 @@ export const App: React.FC = () => {
   });
 
   const pendingTapRef = useRef<{ x: number; y: number } | null>(null);
+  const pendingJogDeltaRef = useRef<number>(0);
+  const pendingJogPressRef = useRef<boolean>(false);
+  const contrastOsdTimerRef = useRef<number>(0);
+  const selectUsedForContrastRef = useRef<boolean>(false);
+
   const bootElapsedRef = useRef<number>(0);
   const bootChimePlayedRef = useRef<boolean>(false);
   const osTimeRef = useRef<number>(0);
@@ -129,6 +165,8 @@ export const App: React.FC = () => {
   configRef.current = config;
   phaseRef.current = phase;
   powerRef.current = powerOn;
+  sysOpenRef.current = sysOpen;
+  flippedRef.current = flipped;
   overlayOpenRef.current = sysOpen || flipped || isFlipping;
 
   const haptics = useCallback((pattern: number | number[]) => {
@@ -265,6 +303,10 @@ export const App: React.FC = () => {
     heldRef.current[btn] = pressed;
     setPressedButtons((prev) => ({ ...prev, [btn]: pressed }));
 
+    if (btn === 'select' && !pressed) {
+      selectUsedForContrastRef.current = false;
+    }
+
     if (btn === 'up' || btn === 'down' || btn === 'left' || btn === 'right') {
       repeatTimersRef.current[btn] = 0;
       repeatStageRef.current[btn] = false;
@@ -278,6 +320,81 @@ export const App: React.FC = () => {
       audioEngine.playButtonRelease(kind);
       hapticEngine.release();
     }
+  }, []);
+
+  // --- Core Hardware Bus: Knurled Jog Wheel API (onJogTick / onJogPress) ---
+
+  const onJogTick = useCallback((delta: 1 | -1) => {
+    audioEngine.unlock();
+    audioEngine.playJogTick(delta);
+    hapticEngine.pulse(8);
+
+    // 1. Hardware Contrast / Backlight Trick: holding SELECT while rolling jog wheel
+    if (heldRef.current.select && powerRef.current && !flippedRef.current) {
+      selectUsedForContrastRef.current = true;
+      const nextLevel = Math.max(-4, Math.min(4, configRef.current.displayContrast + delta));
+      if (nextLevel !== configRef.current.displayContrast) {
+        const nextConfig: ConsoleConfig = { ...configRef.current, displayContrast: nextLevel };
+        setConfig(nextConfig);
+        configRef.current = nextConfig;
+        void saveConsoleConfig(nextConfig);
+      }
+      contrastOsdTimerRef.current = 1.65;
+      return;
+    }
+
+    // 2. SYS Menu: rapidly dial through the 20 curated Hardware Themes with live preview
+    if (sysOpenRef.current) {
+      const idx = UNIFIED_THEMES.findIndex((t) => t.id === configRef.current.themeId);
+      const cur = idx >= 0 ? idx : 0;
+      const step = delta > 0 ? -1 : 1;
+      const nextIdx = (cur + step + UNIFIED_THEMES.length) % UNIFIED_THEMES.length;
+      const nextTheme = UNIFIED_THEMES[nextIdx];
+      const nextConfig: ConsoleConfig = { ...configRef.current, themeId: nextTheme.id };
+      setConfig(nextConfig);
+      configRef.current = nextConfig;
+      void saveConsoleConfig(nextConfig);
+      return;
+    }
+
+    // 3. Running Cartridge: forward discrete detent ticks to active CartridgeAPI
+    if (!flippedRef.current && powerRef.current && phaseRef.current === 'running') {
+      pendingJogDeltaRef.current += delta;
+    }
+  }, []);
+
+  const onJogPress = useCallback(() => {
+    hapticEngine.unlock();
+    audioEngine.unlock();
+
+    // 1. In SYS Menu: inward press confirms active theme and closes SYS
+    if (sysOpenRef.current) {
+      setSysOpen(false);
+      return;
+    }
+
+    // 2. Empty Slot OS: inward press flips to rear cartridge bay
+    if (!flippedRef.current && powerRef.current && phaseRef.current === 'empty-slot') {
+      triggerFlip(true);
+      return;
+    }
+
+    // 3. Running Cartridge: forward inward press (Anvil Burst / quick-inspect / confirm)
+    if (!flippedRef.current && powerRef.current && phaseRef.current === 'running') {
+      pendingJogPressRef.current = true;
+    }
+  }, [triggerFlip]);
+
+  const handleJogPressStart = useCallback(() => {
+    hapticEngine.unlock();
+    audioEngine.unlock();
+    audioEngine.playJogPress(true);
+    hapticEngine.press();
+  }, []);
+
+  const handleJogPressEnd = useCallback(() => {
+    audioEngine.playJogPress(false);
+    hapticEngine.release();
   }, []);
 
   // Keyboard Controls
@@ -319,7 +436,7 @@ export const App: React.FC = () => {
     };
   }, [flipped, handleButtonChange, triggerFlip]);
 
-  // Main 60fps Engine Loop with Tuned 220ms/110ms D-Pad Repeat & Reflective LCD Optics
+  // Main 60fps Engine Loop with D-Pad Repeat, Jog Wheel Bus, Contrast OSD & Reflective LCD Optics
   useEffect(() => {
     if (!hydrated) return;
     let rafId = 0;
@@ -328,6 +445,10 @@ export const App: React.FC = () => {
     const tick = (now: number) => {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
       lastTs = now;
+
+      if (contrastOsdTimerRef.current > 0) {
+        contrastOsdTimerRef.current = Math.max(0, contrastOsdTimerRef.current - dt);
+      }
 
       const justPressed = emptyButtonMap();
       const justReleased = emptyButtonMap();
@@ -339,7 +460,7 @@ export const App: React.FC = () => {
         prevHeldRef.current[b] = cur;
       }
 
-      // Tuned directional auto-repeat: initial tap immediate, then 220ms delay, then every 110ms
+      // Tuned directional auto-repeat: initial tap immediate, 220ms delay, then every 110ms
       if (!overlayOpenRef.current) {
         for (const dir of DPAD_BUTTONS as Array<'up' | 'down' | 'left' | 'right'>) {
           if (heldRef.current[dir]) {
@@ -363,6 +484,12 @@ export const App: React.FC = () => {
 
       const tap = pendingTapRef.current;
       pendingTapRef.current = null;
+
+      const jogDelta = pendingJogDeltaRef.current;
+      pendingJogDeltaRef.current = 0;
+
+      const jogPressed = pendingJogPressRef.current;
+      pendingJogPressRef.current = false;
 
       const outCanvas = canvasRef.current;
       const outCtx = outCanvas?.getContext('2d');
@@ -411,12 +538,19 @@ export const App: React.FC = () => {
                 held: { ...heldRef.current },
                 justPressed,
                 justReleased,
+                jogDelta,
+                jogPressed,
                 tap,
               };
               activeCart.update(dt, input);
             }
             activeCart.render(bufCtx, pal);
           }
+        }
+
+        // Minimal 2-bit Contrast / Backlight Hardware OSD overlay when SELECT + Jog Wheel is rolled
+        if (contrastOsdTimerRef.current > 0 && currentPhase !== 'powering-off') {
+          renderContrastOSD(bufCtx, pal, configRef.current.displayContrast, theme.isDarkEmissive);
         }
 
         // Composite 240x160 buffer onto 480x320 optical canvas with 1px reflective LCD cast pixel shadow
@@ -677,6 +811,7 @@ export const App: React.FC = () => {
     <>
       <PocketConsole
         theme={theme}
+        displayContrast={config.displayContrast}
         powerOn={powerOn}
         phase={phase}
         cartridges={CARTRIDGES}
@@ -692,6 +827,10 @@ export const App: React.FC = () => {
           audioEngine.unlock();
           pendingTapRef.current = { x, y };
         }}
+        onJogTick={onJogTick}
+        onJogPress={onJogPress}
+        onJogPressStart={handleJogPressStart}
+        onJogPressEnd={handleJogPressEnd}
         onTogglePower={handleTogglePower}
         onOpenSys={handleOpenSys}
         onFlipDevice={handleFlipDevice}
