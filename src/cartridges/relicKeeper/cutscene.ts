@@ -1,7 +1,6 @@
 import {
   clearScreen,
   drawBox,
-  drawDitherRect,
   drawMiniText,
   drawRect,
   drawSprite,
@@ -10,6 +9,50 @@ import {
 import type { AudioSynth, BgmTrackId, InputState, Palette2Bit } from '../../engine/types';
 import { SCREEN_HEIGHT, SCREEN_WIDTH } from '../../engine/types';
 import type { CutsceneBeat, CutsceneMood, RealmDefinition } from './realms';
+import {
+  ASH_FLAKE_3,
+  BELL_GANTRY_24,
+  BROKEN_CASTLE_40,
+  CANOPY_BOUGH_32,
+  CLOUD_PUFF_26,
+  COAST_LIGHTHOUSE_28,
+  COAST_SEA_ARCH_34,
+  CRACK_SKY_26,
+  CRUMBLING_STEPS_46,
+  FINAL_GATE_38,
+  FOREST_TRUNK_LEFT_24,
+  FOREST_TRUNK_RIGHT_24,
+  GRASS_TUFT_14,
+  ICE_ABBEY_44,
+  ICICLE_FRINGE_24,
+  MONOLITH_TALL_16,
+  MOON_CRESCENT_16,
+  OBSIDIAN_LEDGE_26,
+  PORTRAIT_CREST_CORNER_10,
+  ROOT_DAIS_30,
+  SHRINE_ALTAR_26,
+  SMOKE_PLUME_26,
+  SPARKLE_5,
+  STEPPE_MESA_42,
+  SUN_ECLIPSED_22,
+  SUN_RADIANT_22,
+  TREE_DEAD_20,
+  TREE_OAK_20,
+  TREE_PINE_16,
+  VALE_COTTAGE_36,
+  VALE_COTTAGE_DECAYED_36,
+  VIADUCT_ARCH_38,
+  VOID_PILLAR_14,
+  VOID_VORTEX_36,
+  VOLCANO_PEAK_48,
+  WAVE_CREST_20,
+  drawBayerRect,
+  drawBayerSky,
+  drawLightShafts,
+  drawPixelTerrain,
+  drawSpriteFlippedX,
+  drawSpriteFlippedY,
+} from './sceneArt';
 import { MONSTER_SPRITES, RELIC_ROOM_SPRITES } from './sprites';
 
 export interface ActiveCutscene {
@@ -130,7 +173,6 @@ export function updateCutscene(
     }
   }
 
-  // A, B, Jog Press, or Canvas Tap: finish line or advance to next beat
   const advancePressed =
     input.justPressed.a || input.justPressed.b || input.jogPressed || Boolean(input.tap);
 
@@ -172,10 +214,65 @@ export function updateCutscene(
 }
 
 // ============================================================================
-// PROCEDURAL 2-BIT SCENE VIGNETTE RENDERERS (STRICT 4-SHADE MONOCHROME)
+// HAND-CRAFTED 2-BIT PIXEL-ART REALM LANDSCAPES (ZERO PLACEHOLDER RECTANGLES)
 // ============================================================================
 
-function drawLandscapeVignette(
+function drawOrnateCornerCrests(
+  ctx: CanvasRenderingContext2D,
+  palette: Palette2Bit,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): void {
+  drawSprite(ctx, PORTRAIT_CREST_CORNER_10, x, y, palette, 1);
+  drawSpriteFlippedX(ctx, PORTRAIT_CREST_CORNER_10, x + w - 10, y, palette, 1);
+  drawSpriteFlippedY(ctx, PORTRAIT_CREST_CORNER_10, x, y + h - 10, palette, 1);
+  const flipXY = [...PORTRAIT_CREST_CORNER_10]
+    .reverse()
+    .map((r) => r.split('').reverse().join(''));
+  drawSprite(ctx, flipXY, x + w - 10, y + h - 10, palette, 1);
+}
+
+function drawDecayAtmosphere(
+  ctx: CanvasRenderingContext2D,
+  palette: Palette2Bit,
+  vx: number,
+  vy: number,
+  vw: number,
+  vh: number,
+  t: number,
+): void {
+  // Hand-drawn jagged pixel-art sky rifts
+  drawSprite(ctx, CRACK_SKY_26, vx + 32, vy + 4, palette, 1);
+  drawSpriteFlippedX(ctx, CRACK_SKY_26, vx + vw - 60, vy + 8, palette, 1);
+
+  // Drifting 2-bit ash flakes
+  for (let i = 0; i < 12; i++) {
+    const ax = vx + ((i * 23 + Math.floor(t * (10 + (i % 3) * 4))) % (vw - 4));
+    const ay = vy + ((i * 17 + Math.floor(t * (15 + (i % 2) * 7))) % (vh - 4));
+    drawSprite(ctx, ASH_FLAKE_3, ax, ay, palette, 1);
+  }
+}
+
+function drawHealingAtmosphere(
+  ctx: CanvasRenderingContext2D,
+  palette: Palette2Bit,
+  vx: number,
+  vy: number,
+  vw: number,
+  vh: number,
+  t: number,
+): void {
+  drawLightShafts(ctx, vx, vy, vw, vh, palette, 5, t, 0);
+  for (let i = 0; i < 10; i++) {
+    const sx = vx + 10 + ((i * 23) % (vw - 20));
+    const sy = vy + vh - 8 - ((i * 15 + Math.floor(t * 20)) % (vh - 14));
+    drawSprite(ctx, SPARKLE_5, sx, sy, palette, 1);
+  }
+}
+
+function drawRealmLandscape(
   ctx: CanvasRenderingContext2D,
   palette: Palette2Bit,
   realm: RealmDefinition,
@@ -188,149 +285,452 @@ function drawLandscapeVignette(
 ): void {
   const decayed = state === 'decayed';
   const healing = state === 'healing';
+  const relicSprite = RELIC_ROOM_SPRITES[realm.relic.spriteKey] ?? RELIC_ROOM_SPRITES.seed_dawn;
+  const relicBob = Math.round(Math.sin(t * 4.2) * 1);
 
-  // 1. Sky Backing (transforms dramatically between intact, decayed, and healing!)
-  if (decayed) {
-    drawDitherRect(ctx, vx, vy, vw, vh, palette, 2, 3);
-  } else if (healing) {
-    drawRect(ctx, vx, vy, vw, vh, palette, 0);
-    // Radiant diagonal sunbeams
-    for (let i = 0; i < 6; i++) {
-      const bx = vx + 14 + i * 38 + Math.round(Math.sin(t * 2 + i) * 3);
-      drawDitherRect(ctx, bx, vy, 12, vh - 16, palette, 0, 1);
-    }
-  } else if (realm.index <= 2) {
-    drawRect(ctx, vx, vy, vw, vh, palette, 0);
-    drawDitherRect(ctx, vx, vy, vw, 18, palette, 0, 1);
-  } else if (realm.index <= 5) {
-    drawDitherRect(ctx, vx, vy, vw, vh, palette, 0, 1);
-  } else {
-    drawDitherRect(ctx, vx, vy, vw, vh, palette, 1, 2);
-  }
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(vx, vy, vw, vh);
+  ctx.clip();
 
-  // 2. Realm-Specific Landmark Architecture
-  const horizonY = vy + 52;
   const idx = realm.index;
 
+  // ==========================================================================
+  // 1. SUNLIT VALE — Pitched-Roof Cottage, Rolling Hills, Oaks/Pines, Sun & Shrine
+  // ==========================================================================
   if (idx === 0) {
-    // SUNLIT VALE: Sun disk + rolling pastoral hills + altar + flowers
-    if (!decayed) {
-      drawBox(ctx, vx + 172, vy + 10, 18, 18, palette, 0, 2);
-      drawRect(ctx, vx + 175, vy + 13, 12, 12, palette, 0);
+    if (decayed) {
+      drawBayerSky(ctx, vx, vy, vw, vh, palette, 3, 2, 1);
     } else {
-      // Darkened eclipsed sun
-      drawBox(ctx, vx + 172, vy + 10, 18, 18, palette, 3, 1);
+      drawBayerSky(ctx, vx, vy, vw, vh, palette, 0, 0, 1);
     }
-    // Rolling hills
-    for (let x = 0; x < vw; x += 2) {
-      const h1 = Math.round(Math.sin(x * 0.032) * 8 + 18);
-      drawRect(ctx, vx + x, vy + vh - h1, 2, h1, palette, decayed ? 2 : 1);
-      const h2 = Math.round(Math.cos(x * 0.048 + 1.2) * 6 + 11);
-      drawRect(ctx, vx + x, vy + vh - h2, 2, h2, palette, decayed ? 3 : 2);
-    }
-    // Mossy central shrine pedestal
-    drawBox(ctx, vx + 98, vy + 46, 36, 20, palette, decayed ? 2 : 1, 3);
-    drawRect(ctx, vx + 104, vy + 50, 24, 4, palette, decayed ? 3 : 0);
-  } else if (idx === 1) {
-    // TIDEGLASS COAST: Lighthouse ruin + ocean waves (waves freeze flat when decayed!)
-    drawBox(ctx, vx + 166, vy + 16, 18, 38, palette, decayed ? 2 : 1, 3);
-    drawRect(ctx, vx + 164, vy + 14, 22, 4, palette, 3);
-    drawRect(ctx, vx + 170, vy + 18, 10, 7, palette, decayed ? 3 : 0);
-    // Ocean horizon
-    drawRect(ctx, vx, horizonY, vw, vh - 52, palette, decayed ? 3 : 2);
-    for (let w = 0; w < 14; w++) {
-      const waveShift = decayed ? 0 : Math.round(Math.sin(t * 4 + w) * 5);
-      const wx = vx + ((w * 20 + waveShift + vw) % (vw - 12));
-      const wy = horizonY + 5 + (w % 3) * 8;
-      drawRect(ctx, wx, wy, 10, decayed ? 1 : 2, palette, decayed ? 2 : 0);
-    }
-  } else if (idx === 2) {
-    // AMBER STEPPES: Wind monoliths + sweeping wind streaks (stilled on decay)
-    drawRect(ctx, vx, horizonY, vw, vh - 52, palette, decayed ? 2 : 1);
-    drawBox(ctx, vx + 42, vy + 24, 14, 34, palette, 1, 3);
-    drawBox(ctx, vx + 106, vy + 18, 18, 40, palette, 1, 3);
-    drawBox(ctx, vx + 176, vy + 28, 14, 30, palette, 1, 3);
+
+    // Celestial disc + drifting pixel-art clouds
+    drawSprite(ctx, decayed ? SUN_ECLIPSED_22 : SUN_RADIANT_22, vx + 178, vy + 5, palette, 1);
+    const cloudShift = decayed ? 0 : Math.floor(t * 4);
+    drawSprite(ctx, CLOUD_PUFF_26, vx + ((14 + cloudShift) % (vw - 24)), vy + 7, palette, 1);
+    drawSprite(ctx, CLOUD_PUFF_26, vx + ((102 + Math.floor(cloudShift * 0.7)) % (vw - 24)), vy + 12, palette, 1);
+
+    // Distant sunlit rolling hill range
+    drawPixelTerrain(
+      ctx,
+      vx,
+      vy,
+      vw,
+      vh,
+      palette,
+      (x) => 27 + Math.sin(x * 0.026) * 7 + Math.cos(x * 0.055) * 3,
+      decayed ? 2 : 1,
+      decayed ? 1 : 0,
+      3,
+      decayed ? 3 : 2,
+    );
+
+    // Foreground meadow ridge
+    drawPixelTerrain(
+      ctx,
+      vx,
+      vy,
+      vw,
+      vh,
+      palette,
+      (x) => 17 + Math.sin(x * 0.038 + 2.1) * 4,
+      decayed ? 2 : 1,
+      decayed ? 2 : 0,
+      3,
+      2,
+    );
+
+    // Curator's Archive / Pitched-Roof Cottage on left knoll
+    drawSprite(
+      ctx,
+      decayed ? VALE_COTTAGE_DECAYED_36 : VALE_COTTAGE_36,
+      vx + 24,
+      vy + 42,
+      palette,
+      1,
+    );
+
+    // Rounded Oak & Pine Trees (die into bare gnarled trunks when decayed!)
+    drawSprite(ctx, decayed ? TREE_DEAD_20 : TREE_OAK_20, vx + 4, vy + 46, palette, 1);
+    drawSprite(ctx, decayed ? TREE_DEAD_20 : TREE_PINE_16, vx + 66, vy + 44, palette, 1);
+    drawSprite(ctx, decayed ? TREE_DEAD_20 : TREE_OAK_20, vx + 168, vy + 46, palette, 1);
+    drawSprite(ctx, decayed ? TREE_DEAD_20 : TREE_PINE_16, vx + 202, vy + 48, palette, 1);
+
+    // Seed of Dawn Mossy Stone Shrine (Relic gleams intact/restored, empty when decayed!)
+    drawSprite(ctx, SHRINE_ALTAR_26, vx + 104, vy + 63, palette, 1);
     if (!decayed) {
-      for (let i = 0; i < 6; i++) {
-        const sx = vx + (((Math.floor(t * 42) + i * 44) % (vw + 24)) - 24);
-        const sy = vy + 12 + i * 9;
-        drawRect(ctx, Math.max(vx, sx), sy, 18, 1, palette, 2);
+      drawSprite(ctx, relicSprite, vx + 111, vy + 50 + relicBob, palette, 1);
+      if (Math.floor(t * 4) % 2 === 0) {
+        drawSprite(ctx, SPARKLE_5, vx + 122, vy + 47, palette, 1);
       }
     }
-  } else if (idx === 3) {
-    // IRONROOT FOREST: Towering gnarled trunks + canopy
-    drawRect(ctx, vx, horizonY + 8, vw, vh - 60, palette, 2);
-    const trunks = [18, 62, 114, 166, 204];
-    for (const tx of trunks) {
-      drawRect(ctx, vx + tx, vy + 6, 14, vh - 12, palette, 3);
-      drawRect(ctx, vx + tx + 3, vy + 6, 4, vh - 12, palette, decayed ? 2 : 1);
-    }
-    // Canopy leaves or jagged dead branches
-    drawDitherRect(ctx, vx, vy, vw, 18, palette, decayed ? 3 : 2, 3);
-  } else if (idx === 4) {
-    // CINDER PEAKS: Jagged volcanic caldera + glowing magma / ash plumes
-    for (let x = 0; x < vw; x += 2) {
-      const ridge =
-        Math.abs(((x + 20) % 76) - 38) * 0.8 + (x > 80 && x < 152 ? 12 : 4);
-      const h = Math.max(12, Math.round(48 - ridge));
-      drawRect(ctx, vx + x, vy + vh - h, 2, h, palette, 3);
-      if (h > 18) {
-        drawRect(ctx, vx + x, vy + vh - h + 2, 2, 4, palette, decayed ? 2 : 1);
-      }
-    }
-    // Glowing crater seam
-    drawRect(ctx, vx + 96, vy + 46, 36, 4, palette, decayed ? 2 : 0);
-  } else if (idx === 5) {
-    // FROSTVEIL SPIRE: Tall crystalline abbey spire + crisp starfield
-    drawRect(ctx, vx, horizonY + 6, vw, vh - 58, palette, 1);
-    // Spire silhouette
-    drawBox(ctx, vx + 100, vy + 24, 32, 44, palette, 0, 3);
-    drawRect(ctx, vx + 108, vy + 14, 16, 12, palette, 3);
-    drawRect(ctx, vx + 114, vy + 6, 4, 10, palette, 3);
-    drawRect(ctx, vx + 112, vy + 32, 8, 16, palette, 3);
-    for (let s = 0; s < 14; s++) {
-      const sx = vx + ((s * 37 + 11) % (vw - 8));
-      const sy = vy + 6 + ((s * 19) % 34);
-      drawRect(ctx, sx, sy, 2, 2, palette, decayed ? 1 : 0);
-    }
-  } else if (idx === 6) {
-    // ASHEN WASTES: Collapsing fortress towers & battlements
-    drawRect(ctx, vx, horizonY + 4, vw, vh - 56, palette, 2);
-    drawBox(ctx, vx + 26, vy + 24, 28, 36, palette, 2, 3);
-    drawBox(ctx, vx + 92, vy + 18, 46, 44, palette, 2, 3);
-    drawBox(ctx, vx + 174, vy + 28, 28, 34, palette, 2, 3);
-    drawRect(ctx, vx + 108, vy + 38, 14, 24, palette, 3);
-  } else {
-    // HOLLOW THRESHOLD: Floating fractured void monolith gate
-    drawBox(ctx, vx + 82, vy + 12, 68, 56, palette, 3, 1);
-    drawBox(ctx, vx + 92, vy + 20, 48, 42, palette, decayed ? 3 : 2, 0);
-    const pulse = Math.floor(t * 5) % 2 === 0;
-    drawDitherRect(ctx, vx + 98, vy + 26, 36, 30, palette, pulse ? 3 : 2, 3);
   }
 
-  // 3. Decay Overlay: Sky Rifts, Static Tears & Falling Ash!
-  if (decayed) {
-    // Jagged sky fracture rift
-    for (let k = 0; k < 22; k++) {
-      const rx = vx + 50 + k * 6;
-      const ry = vy + 8 + ((k * 7) % 14) + Math.floor(k * 0.9);
-      drawRect(ctx, rx, ry, 5, 2, palette, 0);
-      drawRect(ctx, rx + 1, ry + 2, 4, 2, palette, 3);
+  // ==========================================================================
+  // 2. TIDEGLASS COAST — Steep Cliffs, Sea-Arch, Lighthouse Ruin, Waves & Bell
+  // ==========================================================================
+  else if (idx === 1) {
+    if (decayed) {
+      drawBayerSky(ctx, vx, vy, vw, vh, palette, 3, 2, 2);
+    } else {
+      drawBayerSky(ctx, vx, vy, vw, vh, palette, 0, 1, 0);
     }
-    // Falling ash & corrupted static pixels
-    for (let a = 0; a < 24; a++) {
-      const ax = vx + ((a * 29 + Math.floor(t * 14 * ((a % 2) + 1))) % (vw - 4));
-      const ay = vy + ((a * 17 + Math.floor(t * 22)) % (vh - 4));
-      drawRect(ctx, ax, ay, 2, 2, palette, a % 2 === 0 ? 0 : 3);
+
+    const cloudShift = decayed ? 0 : Math.floor(t * 6);
+    drawSprite(ctx, CLOUD_PUFF_26, vx + ((30 + cloudShift) % (vw - 26)), vy + 6, palette, 1);
+    drawSprite(ctx, CLOUD_PUFF_26, vx + ((132 + Math.floor(cloudShift * 0.6)) % (vw - 26)), vy + 10, palette, 1);
+
+    // Ocean expanse with Bayer reflection dithering
+    const seaY = vy + 52;
+    drawBayerRect(ctx, vx, seaY, vw, vh - 52, palette, decayed ? 3 : 2, decayed ? 2 : 1, decayed ? 0.25 : 0.45);
+    ctx.fillStyle = palette[3];
+    ctx.fillRect(vx, seaY, vw, 1);
+
+    // Left Steep Coastal Cliff & Sea-Arch
+    drawPixelTerrain(
+      ctx,
+      vx,
+      vy,
+      78,
+      vh,
+      palette,
+      (x) => (x < 34 ? 44 - x * 0.3 : Math.max(8, 34 - (x - 34) * 0.7)),
+      decayed ? 3 : 2,
+      decayed ? 2 : 1,
+      3,
+      3,
+    );
+    drawSprite(ctx, COAST_SEA_ARCH_34, vx + 26, vy + 44, palette, 1);
+
+    // Right Cliff Headland + Weathered Stone Lighthouse Ruin
+    drawPixelTerrain(
+      ctx,
+      vx + 158,
+      vy,
+      70,
+      vh,
+      palette,
+      (x) => Math.min(36, 12 + x * 0.65),
+      decayed ? 3 : 2,
+      decayed ? 2 : 1,
+      3,
+      3,
+    );
+    drawSprite(ctx, COAST_LIGHTHOUSE_28, vx + 184, vy + 24, palette, 1);
+
+    // Layered Rolling Ocean Waves (freeze flat into dead still glass on decay!)
+    if (!decayed) {
+      for (let w = 0; w < 6; w++) {
+        const wx = vx + (((w * 38 + Math.floor(t * (14 + (w % 2) * 6))) % (vw + 20)) - 16);
+        const wy = seaY + 5 + (w % 3) * 8;
+        drawSprite(ctx, WAVE_CREST_20, wx, wy, palette, 1);
+      }
+    } else {
+      // Dead flat mirror lines on still ocean
+      drawBayerRect(ctx, vx + 48, seaY + 10, 128, 12, palette, 3, 2, 0.2);
     }
-  } else if (healing) {
-    // Rising golden sparkle motes
-    for (let s = 0; s < 16; s++) {
-      const sx = vx + ((s * 31 + 14) % (vw - 8));
-      const sy = vy + vh - 6 - ((s * 13 + Math.floor(t * 28)) % (vh - 10));
-      drawRect(ctx, sx, sy, 2, 2, palette, s % 2 === 0 ? 0 : 3);
+
+    // Tide Bell Gantry Frame on rocky shoal (Bell hangs inside when intact/restored!)
+    drawSprite(ctx, BELL_GANTRY_24, vx + 102, vy + 52, palette, 1);
+    if (!decayed) {
+      const bellSway = Math.round(Math.sin(t * 3.5) * 1);
+      drawSprite(ctx, relicSprite, vx + 108 + bellSway, vy + 56, palette, 1);
     }
   }
+
+  // ==========================================================================
+  // 3. AMBER STEPPES — Flat-Topped Mesas, Carved Monoliths, Windswept Grass & Altar
+  // ==========================================================================
+  else if (idx === 2) {
+    if (decayed) {
+      drawBayerSky(ctx, vx, vy, vw, vh, palette, 3, 2, 1);
+    } else {
+      drawBayerSky(ctx, vx, vy, vw, vh, palette, 0, 0, 1);
+    }
+
+    drawSprite(ctx, decayed ? SUN_ECLIPSED_22 : SUN_RADIANT_22, vx + 18, vy + 6, palette, 1);
+
+    // Distant Flat-Topped Steppe Mesas on horizon
+    drawSprite(ctx, STEPPE_MESA_42, vx + 14, vy + 40, palette, 1);
+    drawSprite(ctx, STEPPE_MESA_42, vx + 162, vy + 38, palette, 1);
+
+    // Sweeping Steppe Grass Ridges
+    drawPixelTerrain(
+      ctx,
+      vx,
+      vy,
+      vw,
+      vh,
+      palette,
+      (x) => 26 + Math.sin(x * 0.02 + 0.5) * 6,
+      decayed ? 2 : 1,
+      decayed ? 1 : 0,
+      3,
+      2,
+    );
+    drawPixelTerrain(
+      ctx,
+      vx,
+      vy,
+      vw,
+      vh,
+      palette,
+      (x) => 15 + Math.cos(x * 0.032) * 3,
+      decayed ? 3 : 2,
+      decayed ? 2 : 1,
+      3,
+    );
+
+    // Tall Carved Standing Monoliths
+    drawSprite(ctx, MONOLITH_TALL_16, vx + 46, vy + 38, palette, 1);
+    drawSpriteFlippedX(ctx, MONOLITH_TALL_16, vx + 164, vy + 36, palette, 1);
+    drawSprite(ctx, MONOLITH_TALL_16, vx + 202, vy + 46, palette, 1);
+
+    // Windswept Grass Tufts (bent in gale when intact, stiff/gone when decayed)
+    if (!decayed) {
+      const sway = Math.floor(t * 5) % 2;
+      for (let g = 0; g < 6; g++) {
+        drawSprite(ctx, GRASS_TUFT_14, vx + 8 + g * 38 + sway, vy + 68 + (g % 2) * 3, palette, 1);
+      }
+      // Animated wind-ribbon sparkles
+      for (let i = 0; i < 4; i++) {
+        const wx = vx + (((Math.floor(t * 44) + i * 58) % (vw + 18)) - 14);
+        drawSprite(ctx, SPARKLE_5, wx, vy + 14 + i * 9, palette, 1);
+      }
+    }
+
+    // Gale Compass Stone Altar
+    drawSprite(ctx, SHRINE_ALTAR_26, vx + 101, vy + 60, palette, 1);
+    if (!decayed) {
+      drawSprite(ctx, relicSprite, vx + 108, vy + 47 + relicBob, palette, 1);
+    }
+  }
+
+  // ==========================================================================
+  // 4. IRONROOT FOREST — Framing Gnarled Trunks, Canopy Light Shafts & Root Dais
+  // ==========================================================================
+  else if (idx === 3) {
+    if (decayed) {
+      drawBayerSky(ctx, vx, vy, vw, vh, palette, 3, 3, 2);
+    } else {
+      drawBayerSky(ctx, vx, vy, vw, vh, palette, 1, 0, 1);
+    }
+
+    // Dithered sunbeams piercing the ancient canopy (extinguished when decayed!)
+    if (!decayed) {
+      drawLightShafts(ctx, vx + 20, vy, vw - 40, vh, palette, 4, t, 0);
+    }
+
+    // Forest floor & mossy roots
+    drawPixelTerrain(
+      ctx,
+      vx,
+      vy,
+      vw,
+      vh,
+      palette,
+      (x) => 18 + Math.sin(x * 0.05) * 3,
+      decayed ? 3 : 2,
+      decayed ? 2 : 1,
+      3,
+      3,
+    );
+
+    // Mid-ground oaks or dead trunks
+    drawSprite(ctx, decayed ? TREE_DEAD_20 : TREE_OAK_20, vx + 44, vy + 44, palette, 1);
+    drawSprite(ctx, decayed ? TREE_DEAD_20 : TREE_OAK_20, vx + 164, vy + 44, palette, 1);
+
+    // Thick Gnarled Ironroot Framing Trunks (Left & Right)
+    drawSprite(ctx, FOREST_TRUNK_LEFT_24, vx, vy + 10, palette, 2);
+    drawSprite(ctx, FOREST_TRUNK_RIGHT_24, vx + vw - 48, vy + 10, palette, 2);
+
+    // Overhanging Leafy Canopy Boughs (shed when decayed!)
+    if (!decayed) {
+      for (let cx = vx; cx < vx + vw; cx += 30) {
+        drawSprite(ctx, CANOPY_BOUGH_32, cx, vy, palette, 1);
+      }
+    }
+
+    // Mossy Tangled Root Dais + Heartwood Crown
+    drawSprite(ctx, ROOT_DAIS_30, vx + 99, vy + 63, palette, 1);
+    if (!decayed) {
+      drawSprite(ctx, relicSprite, vx + 108, vy + 51 + relicBob, palette, 1);
+    }
+  }
+
+  // ==========================================================================
+  // 5. CINDER PEAKS — Jagged Volcano, Magma Veins, Smoke Plumes & Obsidian Ledge
+  // ==========================================================================
+  else if (idx === 4) {
+    drawBayerSky(ctx, vx, vy, vw, vh, palette, decayed ? 3 : 2, decayed ? 3 : 1, decayed ? 2 : 1);
+
+    // Curling Smoke / Ash Plumes rising above the crater
+    const smokeDrift = Math.round(Math.sin(t * 2.2) * 3);
+    drawSprite(ctx, SMOKE_PLUME_26, vx + 98 + smokeDrift, vy + 2, palette, 1);
+    drawSpriteFlippedX(ctx, SMOKE_PLUME_26, vx + 114 - smokeDrift, vy + 8, palette, 1);
+
+    // Distant jagged basalt mountain range
+    drawPixelTerrain(
+      ctx,
+      vx,
+      vy,
+      vw,
+      vh,
+      palette,
+      (x) => 22 + Math.abs(((x + 12) % 46) - 23) * 0.9,
+      3,
+      2,
+      3,
+      2,
+    );
+
+    // Hero Jagged Volcanic Peak with glowing magma veins
+    drawSprite(ctx, VOLCANO_PEAK_48, vx + 66, vy + 20, palette, 2);
+
+    // Cracked Obsidian Foreground Ledges
+    drawSprite(ctx, OBSIDIAN_LEDGE_26, vx + 8, vy + 66, palette, 1);
+    drawSpriteFlippedX(ctx, OBSIDIAN_LEDGE_26, vx + vw - 36, vy + 66, palette, 1);
+
+    // Ember Prism Forged Basalt Pedestal
+    drawSprite(ctx, SHRINE_ALTAR_26, vx + 101, vy + 62, palette, 1);
+    if (!decayed) {
+      drawSprite(ctx, relicSprite, vx + 108, vy + 49 + relicBob, palette, 1);
+      drawSprite(ctx, SPARKLE_5, vx + 98, vy + 45, palette, 1);
+    }
+  }
+
+  // ==========================================================================
+  // 6. FROSTVEIL SPIRE — Gothic Ice-Abbey Spires, Crescent Moon, Icicles & Alcove
+  // ==========================================================================
+  else if (idx === 5) {
+    drawBayerSky(ctx, vx, vy, vw, vh, palette, decayed ? 3 : 2, decayed ? 3 : 1, decayed ? 2 : 0);
+
+    // Crescent Moon & Crisp Starfield
+    drawSprite(ctx, MOON_CRESCENT_16, vx + 186, vy + 9, palette, 1);
+    if (!decayed) {
+      for (let s = 0; s < 7; s++) {
+        const sx = vx + 14 + s * 28;
+        const sy = vy + 10 + ((s * 13) % 20);
+        if ((Math.floor(t * 3) + s) % 2 === 0) {
+          drawSprite(ctx, SPARKLE_5, sx, sy, palette, 1);
+        }
+      }
+    }
+
+    // Steep Snow-Draped Alpine Cliffs
+    drawPixelTerrain(
+      ctx,
+      vx,
+      vy,
+      vw,
+      vh,
+      palette,
+      (x) => 22 + Math.abs(((x + 28) % 64) - 32) * 0.85,
+      decayed ? 2 : 1,
+      decayed ? 1 : 0,
+      3,
+      2,
+    );
+
+    // Monumental Pointed Gothic Ice-Abbey Spires
+    drawSprite(ctx, ICE_ABBEY_44, vx + 70, vy + 18, palette, 2);
+
+    // Hanging Crystalline Icicles framing the top overhang
+    for (let ix = vx; ix < vx + vw; ix += 24) {
+      drawSprite(ctx, ICICLE_FRINGE_24, ix, vy, palette, 1);
+    }
+
+    // Glacier Lens Frosted Alcove Pedestal
+    drawSprite(ctx, SHRINE_ALTAR_26, vx + 101, vy + 64, palette, 1);
+    if (!decayed) {
+      drawSprite(ctx, relicSprite, vx + 108, vy + 51 + relicBob, palette, 1);
+    }
+  }
+
+  // ==========================================================================
+  // 7. ASHEN WASTES — Broken Castle Keep, Shattered Viaduct, Dead Trees & Monument
+  // ==========================================================================
+  else if (idx === 6) {
+    drawBayerSky(ctx, vx, vy, vw, vh, palette, 3, decayed ? 3 : 2, decayed ? 2 : 1);
+
+    // Cracked Wasteland Ridge
+    drawPixelTerrain(
+      ctx,
+      vx,
+      vy,
+      vw,
+      vh,
+      palette,
+      (x) => 19 + Math.sin(x * 0.04) * 4 + (x > 130 ? 6 : 0),
+      decayed ? 3 : 2,
+      decayed ? 2 : 1,
+      3,
+      3,
+    );
+
+    // Shattered Stone Viaduct Arches (Left)
+    drawSprite(ctx, VIADUCT_ARCH_38, vx + 4, vy + 42, palette, 2);
+
+    // Broken Castle Battlements (Right)
+    drawSprite(ctx, BROKEN_CASTLE_40, vx + 144, vy + 32, palette, 2);
+
+    // Bare Twisted Dead Trees
+    drawSprite(ctx, TREE_DEAD_20, vx + 68, vy + 46, palette, 1);
+    drawSpriteFlippedX(ctx, TREE_DEAD_20, vx + 132, vy + 48, palette, 1);
+
+    // Always drifting ash in the Wastes
+    for (let i = 0; i < 8; i++) {
+      const ax = vx + ((i * 29 + Math.floor(t * 14)) % (vw - 4));
+      const ay = vy + ((i * 19 + Math.floor(t * 16)) % (vh - 4));
+      drawSprite(ctx, ASH_FLAKE_3, ax, ay, palette, 1);
+    }
+
+    // Aegis Shard Monument
+    drawSprite(ctx, SHRINE_ALTAR_26, vx + 99, vy + 62, palette, 1);
+    if (!decayed) {
+      drawSprite(ctx, relicSprite, vx + 106, vy + 49 + relicBob, palette, 1);
+    }
+  }
+
+  // ==========================================================================
+  // 8. THE HOLLOW THRESHOLD — Void Vortex, Floating Pillars, Steps & Final Gate
+  // ==========================================================================
+  else {
+    drawBayerSky(ctx, vx, vy, vw, vh, palette, 3, 3, 2);
+
+    // Dark Swirling Eclipse Vortex in the Sky
+    drawSprite(ctx, VOID_VORTEX_36, vx + 78, vy + 2, palette, 2);
+
+    // Floating Fractured Obsidian Pillars flanking the chasm (gently levitating!)
+    const floatA = Math.round(Math.sin(t * 2.1) * 2);
+    const floatB = Math.round(Math.cos(t * 2.1) * 2);
+    drawSprite(ctx, VOID_PILLAR_14, vx + 16, vy + 18 + floatA, palette, 2);
+    drawSpriteFlippedX(ctx, VOID_PILLAR_14, vx + vw - 44, vy + 18 + floatB, palette, 2);
+    drawSprite(ctx, VOID_PILLAR_14, vx + 52, vy + 30 + floatB, palette, 1);
+    drawSpriteFlippedX(ctx, VOID_PILLAR_14, vx + vw - 66, vy + 30 + floatA, palette, 1);
+
+    // Monumental Final Seal Threshold Gate + Crumbling Steps
+    drawSprite(ctx, FINAL_GATE_38, vx + 76, vy + 24, palette, 2);
+    drawSprite(ctx, CRUMBLING_STEPS_46, vx + 68, vy + 68, palette, 2);
+
+    // Final Seal gleaming at the keystone arch when intact/restored!
+    if (!decayed) {
+      drawSprite(ctx, relicSprite, vx + 108, vy + 36 + relicBob, palette, 1);
+      if (Math.floor(t * 5) % 2 === 0) {
+        drawSprite(ctx, SPARKLE_5, vx + 112, vy + 28, palette, 1);
+      }
+    }
+  }
+
+  // --- Dynamic Decay vs Healing Overlays ---
+  if (decayed) {
+    drawDecayAtmosphere(ctx, palette, vx, vy, vw, vh, t);
+  } else if (healing) {
+    drawHealingAtmosphere(ctx, palette, vx, vy, vw, vh, t);
+  }
+
+  ctx.restore();
 }
 
 export function renderCutscene(
@@ -343,7 +743,6 @@ export function renderCutscene(
 
   clearScreen(ctx, palette, 0);
 
-  // Micro-shake on dramatic flash
   const shakeX =
     cs.flashTimer > 0.15 ? (Math.floor(cs.elapsed * 50) % 2 === 0 ? -2 : 2) : 0;
 
@@ -371,30 +770,44 @@ export function renderCutscene(
 
   const v = beat.vignette;
   if (v === 'landscape-intact') {
-    drawLandscapeVignette(ctx, palette, cs.realm, 'intact', cs.elapsed, vx, vy, vw, vh);
+    drawRealmLandscape(ctx, palette, cs.realm, 'intact', cs.elapsed, vx, vy, vw, vh);
   } else if (v === 'landscape-decayed') {
-    drawLandscapeVignette(ctx, palette, cs.realm, 'decayed', cs.elapsed, vx, vy, vw, vh);
+    drawRealmLandscape(ctx, palette, cs.realm, 'decayed', cs.elapsed, vx, vy, vw, vh);
   } else if (v === 'landscape-healing') {
-    drawLandscapeVignette(ctx, palette, cs.realm, 'healing', cs.elapsed, vx, vy, vw, vh);
+    drawRealmLandscape(ctx, palette, cs.realm, 'healing', cs.elapsed, vx, vy, vw, vh);
   } else if (v === 'warden' || v === 'blight-boss') {
-    // Dramatic 2-Bit Portrait Confrontation Frame
-    drawDitherRect(ctx, vx, vy, vw, vh, palette, v === 'blight-boss' ? 2 : 1, 3);
-    // Horizontal dramatic speed-bars
-    for (let i = 0; i < 7; i++) {
-      const sy = vy + 6 + i * 11;
-      const len = 28 + ((i * 19 + Math.floor(cs.elapsed * 30)) % 34);
-      drawRect(ctx, vx, sy, len, 2, palette, 3);
-      drawRect(ctx, vx + vw - len, sy, len, 2, palette, 3);
+    // Authentic Ornate 2-Bit RPG Portrait Chamber (Zero placeholder rectangles!)
+    const isBlight = v === 'blight-boss';
+    drawBayerSky(
+      ctx,
+      vx,
+      vy,
+      vw,
+      vh,
+      palette,
+      isBlight ? 3 : 2,
+      isBlight ? 2 : 1,
+      isBlight ? 3 : 2,
+    );
+    if (isBlight) {
+      drawSprite(ctx, VOID_VORTEX_36, vx + 78, vy + 18, palette, 2);
+      drawSprite(ctx, CRACK_SKY_26, vx + 22, vy + 10, palette, 1);
+      drawSpriteFlippedX(ctx, CRACK_SKY_26, vx + vw - 48, vy + 10, palette, 1);
+    } else {
+      drawLightShafts(ctx, vx, vy, vw, vh, palette, 4, cs.elapsed, 0);
+      drawSprite(ctx, FINAL_GATE_38, vx + 76, vy + 8, palette, 2);
     }
-    drawBox(ctx, vx + 78, vy + 10, 72, 62, palette, v === 'blight-boss' ? 3 : 0, 3, 2);
-    const spriteKey =
-      v === 'blight-boss' ? cs.realm.blightBoss.spriteKey : cs.realm.warden.spriteKey;
+
+    // Ornate carved pixel-art corner crests framing the portrait
+    drawOrnateCornerCrests(ctx, palette, vx + 4, vy + 4, vw - 8, vh - 8);
+
+    const spriteKey = isBlight ? cs.realm.blightBoss.spriteKey : cs.realm.warden.spriteKey;
     const sprite = MONSTER_SPRITES[spriteKey] ?? MONSTER_SPRITES.boss_malakor;
     const bob = Math.round(Math.sin(cs.elapsed * 4.5) * 2);
-    drawSprite(ctx, sprite, vx + 90, vy + 16 + bob, palette, 3);
+    drawSprite(ctx, sprite, vx + 90, vy + 15 + bob, palette, 3);
   } else if (v === 'relic-claim' || v === 'relic-return') {
     const returning = v === 'relic-return';
-    drawLandscapeVignette(
+    drawRealmLandscape(
       ctx,
       palette,
       cs.realm,
@@ -405,44 +818,45 @@ export function renderCutscene(
       vw,
       vh,
     );
-    // Central glowing Relic medallion
-    drawBox(ctx, vx + 84, vy + 14, 60, 54, palette, returning ? 0 : 3, returning ? 3 : 0, 2);
+    // Subtle dark dither halo behind the lifted/returned Relic + corner crests
+    drawBayerRect(ctx, vx + 72, vy + 10, 84, 62, palette, returning ? 0 : 3, returning ? 1 : 2, 0.35);
+    drawOrnateCornerCrests(ctx, palette, vx + 72, vy + 10, 84, 62);
     const relicSprite = RELIC_ROOM_SPRITES[cs.realm.relic.spriteKey] ?? RELIC_ROOM_SPRITES.seed_dawn;
     const floatY = Math.round(Math.sin(cs.elapsed * 5) * 2);
-    drawSprite(ctx, relicSprite, vx + 96, vy + 22 + floatY, palette, 3);
+    drawSprite(ctx, relicSprite, vx + 96, vy + 18 + floatY, palette, 3);
+    drawSprite(ctx, SPARKLE_5, vx + 84, vy + 20, palette, 1);
+    drawSprite(ctx, SPARKLE_5, vx + 138, vy + 36, palette, 1);
     drawMiniText(
       ctx,
       cs.realm.relic.name,
       vx + vw / 2,
-      vy + 60,
+      vy + 59,
       palette,
       returning ? 3 : 0,
       'center',
     );
   } else if (v === 'reveal-blight') {
-    // Haunting Realm 8 Reveal: Cracked Archive Window + Dark Void Eclipse + 8 Broken Seals!
-    drawRect(ctx, vx, vy, vw, vh, palette, 3);
-    drawDitherRect(ctx, vx + 4, vy + 4, vw - 8, vh - 8, palette, 2, 3);
-    // Fractured Archive Arched Window silhouette
-    drawBox(ctx, vx + 78, vy + 8, 72, 66, palette, 3, 0);
-    // Pulsing Hollow Eclipse Eye
-    const pulse = Math.floor(cs.elapsed * 4) % 2 === 0;
-    drawBox(ctx, vx + 100, vy + 24, 28, 28, palette, 0, 3);
-    drawRect(ctx, vx + 105, vy + 29, 18, 18, palette, 3);
-    drawRect(ctx, vx + 112, vy + 33, 4, 10, palette, pulse ? 0 : 1);
-    // 8 broken ward shards orbiting in static
+    // Haunting Realm 8 Reveal: Void Vortex + Shattered Gate + Fractured Sky Cracks!
+    drawBayerSky(ctx, vx, vy, vw, vh, palette, 3, 3, 2);
+    drawSprite(ctx, VOID_VORTEX_36, vx + 78, vy + 6, palette, 2);
+    drawSprite(ctx, FINAL_GATE_38, vx + 76, vy + 24, palette, 2);
+    drawSprite(ctx, CRACK_SKY_26, vx + 26, vy + 8, palette, 1);
+    drawSpriteFlippedX(ctx, CRACK_SKY_26, vx + vw - 54, vy + 12, palette, 1);
+
+    // 8 broken ward sparks orbiting the torn gate
     for (let i = 0; i < 8; i++) {
-      const ang = cs.elapsed * 0.9 + (i * Math.PI) / 4;
-      const ox = Math.round(vx + 114 + Math.cos(ang) * 58);
+      const ang = cs.elapsed * 0.85 + (i * Math.PI) / 4;
+      const ox = Math.round(vx + 114 + Math.cos(ang) * 60);
       const oy = Math.round(vy + 40 + Math.sin(ang) * 26);
-      drawRect(ctx, ox - 2, oy - 2, 5, 5, palette, i % 2 === 0 ? 0 : 1);
+      drawSprite(ctx, SPARKLE_5, ox - 2, oy - 2, palette, 1);
     }
   } else {
-    // true-ending: Sunlit Vale fully restored beneath golden rays
-    drawLandscapeVignette(ctx, palette, cs.realm, 'healing', cs.elapsed, vx, vy, vw, vh);
-    drawBox(ctx, vx + 34, vy + 18, vw - 68, 34, palette, 0, 3, 2);
-    drawText(ctx, 'THE EIGHT WARDS', vx + vw / 2, vy + 24, palette, 3, 1, 'center');
-    drawMiniText(ctx, 'STAND WHOLE ONCE MORE', vx + vw / 2, vy + 39, palette, 2, 'center');
+    // true-ending: Sunlit Vale fully restored beneath radiant Bayer sunbeams
+    drawRealmLandscape(ctx, palette, cs.realm, 'healing', cs.elapsed, vx, vy, vw, vh);
+    drawOrnateCornerCrests(ctx, palette, vx + 30, vy + 14, vw - 60, 40);
+    drawBayerRect(ctx, vx + 34, vy + 18, vw - 68, 32, palette, 0, 1, 0.25);
+    drawText(ctx, 'THE EIGHT WARDS', vx + vw / 2, vy + 23, palette, 3, 1, 'center');
+    drawMiniText(ctx, 'STAND WHOLE ONCE MORE', vx + vw / 2, vy + 38, palette, 2, 'center');
   }
 
   // Screen flash on Relic Claim (decay) / Seal Restore (heal) / Shock!
@@ -470,16 +884,8 @@ export function renderCutscene(
     drawMiniText(ctx, shown, 12, 113 + i * 11, palette, 3);
   }
 
-  // Beat counter + blinking Advance prompt
   const doneTyping = cs.revealedChars >= totalBeatChars(beat);
-  drawMiniText(
-    ctx,
-    `${cs.beatIndex + 1}/${cs.beats.length}`,
-    12,
-    148,
-    palette,
-    2,
-  );
+  drawMiniText(ctx, `${cs.beatIndex + 1}/${cs.beats.length}`, 12, 148, palette, 2);
   if (doneTyping && Math.floor(cs.elapsed * 4.5) % 2 === 0) {
     drawMiniText(ctx, 'A:NEXT v', SCREEN_WIDTH - 12, 148, palette, 3, 'right');
   } else if (!doneTyping) {

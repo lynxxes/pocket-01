@@ -11,6 +11,20 @@ import type { Palette2Bit } from '../../engine/types';
 import { SCREEN_HEIGHT, SCREEN_WIDTH } from '../../engine/types';
 import { getWorldDecayLevel, type RelicKeeperSave } from './data';
 import { REALM_RELICS, WORLD_STATUS_LABELS } from './realms';
+import {
+  ASH_FLAKE_3,
+  CLOUD_MINI_14,
+  CRACK_SKY_26,
+  MINI_COTTAGE_14,
+  MINI_PINE_9,
+  SPARKLE_5,
+  SUN_MINI_11,
+  VOID_ECLIPSE_MINI_18,
+  drawBayerSky,
+  drawLightShafts,
+  drawPixelTerrain,
+  drawSpriteFlippedX,
+} from './sceneArt';
 import { RELIC_ROOM_SPRITES } from './sprites';
 
 function drawCathedralWindowViewport(
@@ -20,7 +34,7 @@ function drawCathedralWindowViewport(
   trueEnding: boolean,
   timeSec: number,
 ): void {
-  // Large Arched Cathedral Window (x=82..158, y=17..58) showing the live state of the outside world!
+  // Large Arched Cathedral Window (x=82..158, y=17..57) showing hand-crafted pixel-art outside vista!
   const wx = 82;
   const wy = 17;
   const ww = 76;
@@ -28,65 +42,124 @@ function drawCathedralWindowViewport(
 
   drawBox(ctx, wx - 2, wy - 2, ww + 4, wh + 4, palette, 3, 3);
 
-  // Sky tone shifts progressively from bright (0) to pitch-black Blight (8)
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(wx, wy, ww, wh);
+  ctx.clip();
+
   if (trueEnding || decay <= 1) {
-    drawRect(ctx, wx, wy, ww, wh, palette, 0);
-    // Warm sunlit sky + drifting pixel clouds
-    const c1 = ((Math.floor(timeSec * 6) + 8) % (ww - 16)) + wx + 2;
-    drawRect(ctx, c1, wy + 7, 14, 3, palette, 1);
-    drawRect(ctx, wx + ww - 18, wy + 6, 9, 9, palette, 1);
-    drawRect(ctx, wx + ww - 16, wy + 8, 5, 5, palette, 0);
-    // Green horizon hills
-    drawRect(ctx, wx, wy + 29, ww, 11, palette, 1);
-    drawRect(ctx, wx + 6, wy + 26, 26, 4, palette, 1);
-    drawRect(ctx, wx + 42, wy + 27, 28, 4, palette, 2);
+    // Serene Sunlit Outside World: Bayer sunlit sky, pixel sun, drifting clouds, hills, village cottage & pines
+    drawBayerSky(ctx, wx, wy, ww, wh, palette, 0, 0, 1);
+    drawSprite(ctx, SUN_MINI_11, wx + ww - 17, wy + 3, palette, 1);
+    const cShift = Math.floor(timeSec * 4);
+    drawSprite(ctx, CLOUD_MINI_14, wx + ((6 + cShift) % (ww - 12)), wy + 5, palette, 1);
+    drawPixelTerrain(
+      ctx,
+      wx,
+      wy,
+      ww,
+      wh,
+      palette,
+      (x) => 13 + Math.sin(x * 0.085) * 4,
+      1,
+      0,
+      3,
+      2,
+    );
+    drawSprite(ctx, MINI_PINE_9, wx + 8, wy + 20, palette, 1);
+    drawSprite(ctx, MINI_COTTAGE_14, wx + 22, wy + 22, palette, 1);
+    drawSprite(ctx, MINI_PINE_9, wx + 54, wy + 21, palette, 1);
+    if (trueEnding) {
+      drawLightShafts(ctx, wx, wy, ww, wh, palette, 3, timeSec, 0);
+      drawSprite(ctx, SPARKLE_5, wx + 18, wy + 12, palette, 1);
+    }
   } else if (decay <= 3) {
-    // Dimming sky & still horizon
-    drawDitherRect(ctx, wx, wy, ww, wh, palette, 0, 1);
-    drawRect(ctx, wx, wy + 28, ww, 12, palette, 2);
-    drawRect(ctx, wx + 10, wy + 10, 22, 3, palette, 2);
+    // Dimming sky & hushed shadowed hills
+    drawBayerSky(ctx, wx, wy, ww, wh, palette, 1, 1, 2);
+    drawSprite(ctx, CLOUD_MINI_14, wx + 10, wy + 6, palette, 1);
+    drawSpriteFlippedX(ctx, CLOUD_MINI_14, wx + 46, wy + 8, palette, 1);
+    drawPixelTerrain(
+      ctx,
+      wx,
+      wy,
+      ww,
+      wh,
+      palette,
+      (x) => 13 + Math.sin(x * 0.085) * 4,
+      2,
+      1,
+      3,
+      3,
+    );
+    drawSprite(ctx, MINI_COTTAGE_14, wx + 22, wy + 22, palette, 1);
   } else if (decay <= 5) {
-    // Dark storm sky + falling ash outside the glass
-    drawDitherRect(ctx, wx, wy, ww, wh, palette, 1, 2);
-    drawRect(ctx, wx, wy + 28, ww, 12, palette, 3);
-    for (let a = 0; a < 10; a++) {
-      const ax = wx + ((a * 11 + Math.floor(timeSec * 9)) % (ww - 2));
-      const ay = wy + ((a * 7 + Math.floor(timeSec * 14)) % (wh - 4));
-      drawRect(ctx, ax, ay, 2, 2, palette, a % 2 === 0 ? 0 : 3);
+    // Dark storm sky + falling ash flakes outside the arched glass
+    drawBayerSky(ctx, wx, wy, ww, wh, palette, 2, 2, 3);
+    drawPixelTerrain(
+      ctx,
+      wx,
+      wy,
+      ww,
+      wh,
+      palette,
+      (x) => 12 + Math.sin(x * 0.085) * 3,
+      3,
+      2,
+      3,
+    );
+    drawSprite(ctx, MINI_COTTAGE_14, wx + 22, wy + 23, palette, 1);
+    for (let a = 0; a < 7; a++) {
+      const ax = wx + ((a * 13 + Math.floor(timeSec * 9)) % (ww - 4));
+      const ay = wy + ((a * 9 + Math.floor(timeSec * 14)) % (wh - 4));
+      drawSprite(ctx, ASH_FLAKE_3, ax, ay, palette, 1);
     }
   } else if (decay <= 7) {
-    // Cracked dark sky, jagged rift fissures, heavy ashfall
-    drawDitherRect(ctx, wx, wy, ww, wh, palette, 2, 3);
-    drawRect(ctx, wx, wy + 29, ww, 11, palette, 3);
-    // Jagged white/dark horizon crack
-    for (let k = 0; k < 10; k++) {
-      drawRect(ctx, wx + 14 + k * 5, wy + 6 + ((k * 3) % 10) + k, 4, 2, palette, 0);
-    }
-    for (let a = 0; a < 14; a++) {
-      const ax = wx + ((a * 13 + Math.floor(timeSec * 15)) % (ww - 2));
-      const ay = wy + ((a * 9 + Math.floor(timeSec * 20)) % (wh - 4));
-      drawRect(ctx, ax, ay, 2, 2, palette, 0);
+    // Cracked dark sky, jagged pixel-art rift & heavy ashfall
+    drawBayerSky(ctx, wx, wy, ww, wh, palette, 3, 2, 3);
+    drawPixelTerrain(
+      ctx,
+      wx,
+      wy,
+      ww,
+      wh,
+      palette,
+      (x) => 11 + Math.sin(x * 0.085) * 3,
+      3,
+      2,
+      3,
+    );
+    drawSprite(ctx, CRACK_SKY_26, wx + 18, wy + 3, palette, 1);
+    drawSpriteFlippedX(ctx, CRACK_SKY_26, wx + 42, wy + 6, palette, 1);
+    for (let a = 0; a < 9; a++) {
+      const ax = wx + ((a * 11 + Math.floor(timeSec * 14)) % (ww - 4));
+      const ay = wy + ((a * 7 + Math.floor(timeSec * 18)) % (wh - 4));
+      drawSprite(ctx, ASH_FLAKE_3, ax, ay, palette, 1);
     }
   } else {
-    // 8/8 BLIGHT UNBOUND: Pitch-black void sky with pulsing hollow eclipse & static tears
-    drawRect(ctx, wx, wy, ww, wh, palette, 3);
-    const pulse = Math.floor(timeSec * 4) % 2 === 0;
-    drawBox(ctx, wx + 29, wy + 8, 18, 18, palette, 0, 3);
-    drawRect(ctx, wx + 32, wy + 11, 12, 12, palette, 3);
-    drawRect(ctx, wx + 37, wy + 13, 2, 8, palette, pulse ? 0 : 1);
-    // Static tears across the glass
-    for (let s = 0; s < 12; s++) {
-      const sx = wx + ((s * 17 + Math.floor(timeSec * 36)) % (ww - 6));
-      const sy = wy + ((s * 13) % (wh - 2));
-      drawRect(ctx, sx, sy, 5, 1, palette, s % 2 === 0 ? 0 : 2);
+    // 8/8 BLIGHT UNBOUND: Void eclipse bitmap + fractured sky rifts + falling ash
+    drawBayerSky(ctx, wx, wy, ww, wh, palette, 3, 3, 2);
+    const pulseY = Math.round(Math.sin(timeSec * 3.2) * 1);
+    drawSprite(ctx, VOID_ECLIPSE_MINI_18, wx + 29, wy + 7 + pulseY, palette, 1);
+    drawSprite(ctx, CRACK_SKY_26, wx + 4, wy + 2, palette, 1);
+    drawSpriteFlippedX(ctx, CRACK_SKY_26, wx + 46, wy + 4, palette, 1);
+    for (let a = 0; a < 10; a++) {
+      const ax = wx + ((a * 13 + Math.floor(timeSec * 18)) % (ww - 4));
+      const ay = wy + ((a * 9 + Math.floor(timeSec * 20)) % (wh - 4));
+      drawSprite(ctx, ASH_FLAKE_3, ax, ay, palette, 1);
     }
   }
 
-  // Cathedral Window Mullions & Arched Top Corners
-  drawRect(ctx, wx + ww / 2 - 1, wy, 2, wh, palette, 3);
-  drawRect(ctx, wx, wy + 21, ww, 2, palette, 3);
-  drawRect(ctx, wx, wy, 5, 5, palette, 3);
-  drawRect(ctx, wx + ww - 5, wy, 5, 5, palette, 3);
+  // Cathedral Window Gothic Pointed Arch Corners & Mullions
+  ctx.fillStyle = palette[3];
+  ctx.fillRect(wx + Math.floor(ww / 2) - 1, wy, 2, wh);
+  ctx.fillRect(wx, wy + 21, ww, 2);
+  // Stepped Gothic stone arch corners (not chunky squares)
+  for (let i = 0; i < 6; i++) {
+    ctx.fillRect(wx, wy + i, 6 - i, 1);
+    ctx.fillRect(wx + ww - (6 - i), wy + i, 6 - i, 1);
+  }
+
+  ctx.restore();
 }
 
 export function renderCuratorRoom(
@@ -122,7 +195,7 @@ export function renderCuratorRoom(
     'right',
   );
 
-  // --- Sanctuary Back Wall (y=13..63) — darkens slightly with outside decay ---
+  // --- Sanctuary Back Wall (y=13..63) ---
   drawDitherRect(
     ctx,
     0,
@@ -139,13 +212,19 @@ export function renderCuratorRoom(
   drawRect(ctx, 0, 61, SCREEN_WIDTH, 3, palette, 3);
   drawRect(ctx, 0, 64, SCREEN_WIDTH, 1, palette, 0);
 
-  // Left & Right Archive Bookshelves
-  drawBox(ctx, 10, 20, 24, 36, palette, 2, 3);
-  drawRect(ctx, 12, 30, 20, 2, palette, 3);
-  drawRect(ctx, 12, 42, 20, 2, palette, 3);
-  drawBox(ctx, 206, 20, 24, 36, palette, 2, 3);
-  drawRect(ctx, 208, 30, 20, 2, palette, 3);
-  drawRect(ctx, 208, 42, 20, 2, palette, 3);
+  // Left & Right Archive Bookshelves with Pixel Book Spines
+  const drawBookshelf = (bx: number) => {
+    drawBox(ctx, bx, 20, 24, 36, palette, 2, 3);
+    for (const sy of [23, 34, 45]) {
+      drawRect(ctx, bx + 2, sy + 7, 20, 2, palette, 3);
+      for (let b = 0; b < 6; b++) {
+        const bh = 5 + ((b * 3 + sy) % 3);
+        drawRect(ctx, bx + 3 + b * 3, sy + 7 - bh, 2, bh, palette, b % 2 === 0 ? 0 : 1);
+      }
+    }
+  };
+  drawBookshelf(10);
+  drawBookshelf(206);
 
   // World-Status Readout Badges flanking the Arched Window
   const worldLabel = trueEnding ? 'RESTORED' : WORLD_STATUS_LABELS[decay] ?? 'SERENE';
@@ -165,7 +244,7 @@ export function renderCuratorRoom(
     'center',
   );
 
-  // Enlarged Cathedral Window World-Decay Viewport
+  // Enlarged Cathedral Window Pixel-Art World-Decay Viewport
   drawCathedralWindowViewport(ctx, palette, decay, trueEnding, timeSec);
 
   // --- Sanctuary Floorboards (y=65..124) ---
@@ -174,7 +253,7 @@ export function renderCuratorRoom(
     drawRect(ctx, 0, fy, SCREEN_WIDTH, 1, palette, decay >= 6 ? 3 : 2);
   }
 
-  // Sunlight Shaft / Rug under Window (narrows & dims as world decays, floods bright in True Ending!)
+  // Sunlight Shaft / Rug under Window
   if (trueEnding || decay <= 3) {
     const shaftW = trueEnding ? 112 : 84 - decay * 10;
     const shaftX = Math.round((SCREEN_WIDTH - shaftW) / 2);
@@ -183,29 +262,19 @@ export function renderCuratorRoom(
 
   // --- TRUE ENDING PAYOFF: Empty Sanctuary + Single Engraved Plaque ---
   if (trueEnding) {
-    // 8 cleanly emptied stone pedestals standing peacefully in the sunlight
     for (const relic of REALM_RELICS) {
       drawBox(ctx, relic.pedestalX - 1, relic.pedestalY + 9, 14, 5, palette, 1, 3);
       drawRect(ctx, relic.pedestalX + 1, relic.pedestalY + 11, 10, 1, palette, 0);
     }
 
-    // Center Engraved Stone Plaque ("NOTHING KEPT. EVERYTHING SAVED.")
     drawBox(ctx, 32, 74, SCREEN_WIDTH - 64, 42, palette, 0, 3, 2);
     drawBox(ctx, 36, 78, SCREEN_WIDTH - 72, 34, palette, 1, 3);
     drawText(ctx, 'NOTHING KEPT.', SCREEN_WIDTH / 2, 84, palette, 3, 1, 'center');
     drawText(ctx, 'EVERYTHING SAVED.', SCREEN_WIDTH / 2, 97, palette, 3, 1, 'center');
 
-    // Bottom Status Plaque
     drawBox(ctx, 2, 126, SCREEN_WIDTH - 4, SCREEN_HEIGHT - 128, palette, 0, 3);
     drawMiniText(ctx, 'THE GRAND ARCHIVE // TRUE ENDING', 8, 132, palette, 3);
-    drawMiniText(
-      ctx,
-      'ALL 8 WARDS RESTORED TO THEIR SHRINES.',
-      8,
-      142,
-      palette,
-      2,
-    );
+    drawMiniText(ctx, 'ALL 8 WARDS RESTORED TO THEIR SHRINES.', 8, 142, palette, 2);
     drawMiniText(ctx, 'B:BACK TO TITLE', SCREEN_WIDTH - 8, 150, palette, 3, 'right');
     return;
   }
@@ -217,29 +286,23 @@ export function renderCuratorRoom(
     const onPedestal = claimed && !returned;
     const isSelected = idx === selectedIndex;
 
-    // Pedestal base
     drawBox(ctx, relic.pedestalX - 2, relic.pedestalY + 9, 16, 6, palette, onPedestal ? 0 : 2, 3);
     drawRect(ctx, relic.pedestalX, relic.pedestalY + 11, 12, 2, palette, onPedestal ? 0 : 1);
 
     if (onPedestal) {
-      // Gleaming stolen Relic safe inside the Curator's Room!
       const sprite = RELIC_ROOM_SPRITES[relic.spriteKey] ?? RELIC_ROOM_SPRITES.seed_dawn;
       const bob = isSelected ? Math.round(Math.sin(timeSec * 5) * 1) : 0;
       drawSprite(ctx, sprite, relic.pedestalX, relic.pedestalY - 3 + bob, palette, 1);
-      // Pristine museum sparkle contrast
       if (Math.floor(timeSec * 3.5 + idx) % 3 === 0) {
-        drawRect(ctx, relic.pedestalX + 11, relic.pedestalY - 3, 2, 2, palette, 0);
+        drawSprite(ctx, SPARKLE_5, relic.pedestalX + 9, relic.pedestalY - 5, palette, 1);
       }
     } else if (returned) {
-      // Returned in Act II: cleanly emptied pedestal with quiet peace mark
       drawMiniText(ctx, 'OK', relic.pedestalX + 6, relic.pedestalY + 1, palette, 0, 'center');
     } else {
-      // Unclaimed empty museum slot
       drawDitherRect(ctx, relic.pedestalX + 1, relic.pedestalY - 1, 10, 9, palette, 1, 2);
       drawMiniText(ctx, '?', relic.pedestalX + 6, relic.pedestalY + 1, palette, 3, 'center');
     }
 
-    // Blinking cursor bracket around selected pedestal
     if (isSelected) {
       const blink = Math.floor(timeSec * 6) % 2 === 0;
       const cShade = blink ? 3 : 0;
