@@ -4,7 +4,7 @@ export const GRID_SIZE = 6;
 export const TILE_TYPES = 6;
 
 export type SpecialTileType = 'none' | 'line-h' | 'line-v' | 'bomb' | 'prism';
-export type HazardType = 'none' | 'stone' | 'curse';
+export type HazardType = 'none' | 'stone' | 'curse' | 'blight';
 
 export interface TileCell {
   id: number;
@@ -265,6 +265,7 @@ export function expandMatchEffects(
   bombCenters: Array<{ r: number; c: number }>;
   stoneCracked: number;
   cursesCleansed: number;
+  blightsPurged: number;
   triggeredSpecials: number;
 } {
   const marked = new Set<string>();
@@ -351,6 +352,7 @@ export function expandMatchEffects(
   const cleared: Array<{ r: number; c: number; kind: TileKind; wasHazard: HazardType }> = [];
   let stoneCracked = 0;
   let cursesCleansed = 0;
+  let blightsPurged = 0;
 
   for (const key of marked) {
     const [rs, cs] = key.split(',');
@@ -359,6 +361,7 @@ export function expandMatchEffects(
     const cell = grid[r][c];
     if (cell.hazard === 'stone') stoneCracked++;
     if (cell.hazard === 'curse') cursesCleansed++;
+    if (cell.hazard === 'blight') blightsPurged++;
     cleared.push({ r, c, kind: cell.kind, wasHazard: cell.hazard });
   }
 
@@ -369,8 +372,52 @@ export function expandMatchEffects(
     bombCenters,
     stoneCracked,
     cursesCleansed,
+    blightsPurged,
     triggeredSpecials,
   };
+}
+
+/**
+ * In Act II Blight Boss battles, unmatched Blight tiles slowly spread to one
+ * orthogonally adjacent clean normal tile (capped so the board stays fair & playable).
+ */
+export function spreadBlightTiles(grid: TileCell[][], maxTotalBlight = 5): number {
+  const existing: Array<{ r: number; c: number }> = [];
+  for (let r = 0; r < GRID_SIZE; r++) {
+    for (let c = 0; c < GRID_SIZE; c++) {
+      if (grid[r][c].hazard === 'blight') existing.push({ r, c });
+    }
+  }
+  if (existing.length === 0 || existing.length >= maxTotalBlight) return 0;
+
+  const candidates: Array<{ r: number; c: number }> = [];
+  const dirs = [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1],
+  ];
+  for (const p of existing) {
+    for (const [dr, dc] of dirs) {
+      const nr = p.r + dr;
+      const nc = p.c + dc;
+      if (
+        nr >= 0 &&
+        nr < GRID_SIZE &&
+        nc >= 0 &&
+        nc < GRID_SIZE &&
+        grid[nr][nc].hazard === 'none' &&
+        grid[nr][nc].special === 'none'
+      ) {
+        candidates.push({ r: nr, c: nc });
+      }
+    }
+  }
+  if (candidates.length === 0) return 0;
+  const pick = candidates[Math.floor(Math.random() * candidates.length)];
+  grid[pick.r][pick.c].hazard = 'blight';
+  grid[pick.r][pick.c].curseTurns = 2;
+  return 1;
 }
 
 export function swapInPlace(

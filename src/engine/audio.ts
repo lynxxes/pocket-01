@@ -1,72 +1,18 @@
-import type { AudioSettings, AudioSynth } from './types';
-
-type BgmTrack = 'title' | 'expedition' | 'room';
+import { Music16BitEngine } from './music16bit';
+import type { AudioSettings, AudioSynth, BgmTrackId, MusicIntensity } from './types';
 
 /**
  * Tiny 0.1s silent 8kHz 8-bit mono PCM WAV (valid RIFF/WAVE header + silence bytes).
  * Playing this via an unmuted HTML5 <audio playsinline loop> element on first user
  * gesture locks iOS Safari into the Media/Playback audio session so all Web Audio API
- * sound effects & chiptunes bypass the physical iPhone silent/ringer switch.
+ * sound effects & 16-bit music bypass the physical iPhone silent/ringer switch.
  */
 const SILENT_WAV_DATA_URI =
   'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
 const NOTE_FREQ: Record<string, number> = {
-  C3: 130.81, D3: 146.83, E3: 164.81, F3: 174.61, G3: 196.0, A3: 220.0, B3: 246.94,
-  C4: 261.63, D4: 293.66, Eb4: 311.13, E4: 329.63, F4: 349.23, Fs4: 369.99, G4: 392.0, Ab4: 415.3, A4: 440.0, Bb4: 466.16, B4: 493.88,
-  C5: 523.25, D5: 587.33, Eb5: 622.25, E5: 659.25, F5: 698.46, Fs5: 739.99, G5: 783.99, A5: 880.0, B5: 987.77,
-  C6: 1046.5, D6: 1174.66, E6: 1318.51, G6: 1567.98, B6: 1975.53,
-};
-
-const BGM_PATTERNS: Record<
-  BgmTrack,
-  { tempoMs: number; lead: (string | null)[]; bass: (string | null)[] }
-> = {
-  title: {
-    tempoMs: 240,
-    lead: [
-      'E5', null, 'G5', 'A5', 'B5', null, 'A5', 'G5',
-      'E5', null, 'D5', 'E5', 'G5', null, null, null,
-      'A5', null, 'G5', 'E5', 'D5', null, 'E5', 'G5',
-      'E5', null, 'D5', 'B4', 'C5', null, null, null,
-    ],
-    bass: [
-      'C3', null, 'G3', null, 'A3', null, 'E3', null,
-      'F3', null, 'C3', null, 'G3', null, 'D3', null,
-      'A3', null, 'E3', null, 'F3', null, 'C3', null,
-      'G3', null, 'G3', null, 'C3', null, null, null,
-    ],
-  },
-  expedition: {
-    tempoMs: 185,
-    lead: [
-      'D5', 'F5', 'A5', null, 'G5', 'F5', 'E5', 'D5',
-      'C5', 'E5', 'G5', null, 'F5', 'E5', 'D5', null,
-      'Bb4', 'D5', 'F5', 'A5', 'G5', null, 'E5', 'C5',
-      'D5', null, 'A4', 'C5', 'D5', null, null, null,
-    ],
-    bass: [
-      'D3', null, 'A3', null, 'D3', null, 'A3', null,
-      'C3', null, 'G3', null, 'C3', null, 'G3', null,
-      'F3', null, 'C3', null, 'G3', null, 'A3', null,
-      'D3', null, 'A3', null, 'D3', null, null, null,
-    ],
-  },
-  room: {
-    tempoMs: 310,
-    lead: [
-      'G4', null, 'B4', 'D5', 'E5', null, 'D5', null,
-      'C5', null, 'B4', 'A4', 'G4', null, null, null,
-      'E5', null, 'D5', 'B4', 'A4', null, 'B4', 'D5',
-      'C5', null, 'A4', 'G4', 'G4', null, null, null,
-    ],
-    bass: [
-      'G3', null, 'D3', null, 'E3', null, 'B3', null,
-      'C3', null, 'G3', null, 'D3', null, 'G3', null,
-      'C3', null, 'G3', null, 'D3', null, 'G3', null,
-      'A3', null, 'D3', null, 'G3', null, null, null,
-    ],
-  },
+  A5: 880.0,
+  E6: 1318.51,
 };
 
 export class PocketAudioEngine implements AudioSynth {
@@ -79,12 +25,12 @@ export class PocketAudioEngine implements AudioSynth {
   private humOsc1: OscillatorNode | null = null;
   private humOsc2: OscillatorNode | null = null;
   private humGain: GainNode | null = null;
-  private bgmTimer: number | null = null;
-  private bgmStep = 0;
-  private currentTrack: BgmTrack | null = null;
+
+  private musicEngine = new Music16BitEngine();
 
   private settings: AudioSettings = {
-    masterVolume: 0.72,
+    masterVolume: 0.76,
+    bgmVolume: 0.78,
     sfxEnabled: true,
     bgmEnabled: true,
     lcdHumEnabled: false,
@@ -147,6 +93,15 @@ export class PocketAudioEngine implements AudioSynth {
       this.masterGain.gain.value = this.settings.masterVolume;
       this.masterGain.connect(this.ctx.destination);
       this.noiseBuffer = this.createNoiseBuffer(this.ctx);
+      // Attach 16-bit studio synthesizer (reverb/delay/compressor stay inside musicEngine;
+      // dry hardware Foley connects straight to masterGain!)
+      this.musicEngine.attach(
+        this.ctx,
+        this.masterGain,
+        this.noiseBuffer,
+        this.settings.bgmEnabled,
+        this.settings.bgmVolume,
+      );
       if (this.settings.lcdHumEnabled) {
         this.startHumNodes();
       }
@@ -184,15 +139,11 @@ export class PocketAudioEngine implements AudioSynth {
         0.02,
       );
     }
+    this.musicEngine.setConfig(next.bgmEnabled, next.bgmVolume ?? 0.78);
     if (next.lcdHumEnabled) {
       this.startHumNodes();
     } else {
       this.stopHumNodes();
-    }
-    if (!next.bgmEnabled) {
-      this.clearBgmTimer();
-    } else if (this.currentTrack && this.bgmTimer === null) {
-      this.scheduleBgmLoop();
     }
   }
 
@@ -507,72 +458,26 @@ export class PocketAudioEngine implements AudioSynth {
     });
   }
 
-  // --- Cozy Chiptune BGM Sequencer ---
+  public playSpeechBlip(pitch = 560): void {
+    if (!this.settings.sfxEnabled) return;
+    // Crisp, soft 2-bit RPG dialogue typewriter blip (stays dry)
+    const jitter = 0.96 + Math.random() * 0.08;
+    this.playTone(pitch * jitter, 0.024, 'triangle', 0.055, pitch * 0.92);
+  }
 
-  public startBgm(track: BgmTrack): void {
-    if (this.currentTrack === track && this.bgmTimer !== null) return;
-    this.currentTrack = track;
-    this.bgmStep = 0;
-    this.clearBgmTimer();
-    if (!this.settings.bgmEnabled) return;
-    this.scheduleBgmLoop();
+  // --- 16-Bit SNES/JRPG Procedural Soundtrack Engine ---
+
+  public startBgm(track: BgmTrackId, intensity?: MusicIntensity): void {
+    this.ensureContext();
+    this.musicEngine.startTrack(track, intensity);
+  }
+
+  public setMusicIntensity(intensity: MusicIntensity): void {
+    this.musicEngine.setIntensity(intensity);
   }
 
   public stopBgm(): void {
-    this.currentTrack = null;
-    this.clearBgmTimer();
-  }
-
-  private clearBgmTimer(): void {
-    if (this.bgmTimer !== null) {
-      window.clearInterval(this.bgmTimer);
-      this.bgmTimer = null;
-    }
-  }
-
-  private scheduleBgmLoop(): void {
-    if (!this.currentTrack) return;
-    const pattern = BGM_PATTERNS[this.currentTrack];
-    this.clearBgmTimer();
-    this.bgmTimer = window.setInterval(() => {
-      if (!this.settings.bgmEnabled || !this.currentTrack) return;
-      if (!this.ctx || this.ctx.state !== 'running' || !this.masterGain) return;
-      const p = BGM_PATTERNS[this.currentTrack];
-      const idx = this.bgmStep % p.lead.length;
-      const leadNote = p.lead[idx];
-      const bassNote = p.bass[idx];
-      const now = this.ctx.currentTime;
-
-      if (leadNote && NOTE_FREQ[leadNote]) {
-        const osc = this.ctx.createOscillator();
-        const g = this.ctx.createGain();
-        osc.type = 'square';
-        osc.frequency.setValueAtTime(NOTE_FREQ[leadNote], now);
-        g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(0.032, now + 0.01);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + (p.tempoMs / 1000) * 0.85);
-        osc.connect(g);
-        g.connect(this.masterGain);
-        osc.start(now);
-        osc.stop(now + (p.tempoMs / 1000) * 0.9);
-      }
-
-      if (bassNote && NOTE_FREQ[bassNote]) {
-        const osc = this.ctx.createOscillator();
-        const g = this.ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(NOTE_FREQ[bassNote], now);
-        g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(0.048, now + 0.01);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + (p.tempoMs / 1000) * 0.9);
-        osc.connect(g);
-        g.connect(this.masterGain);
-        osc.start(now);
-        osc.stop(now + (p.tempoMs / 1000) * 0.95);
-      }
-
-      this.bgmStep = (this.bgmStep + 1) % p.lead.length;
-    }, pattern.tempoMs);
+    this.musicEngine.stop();
   }
 }
 

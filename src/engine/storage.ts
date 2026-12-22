@@ -13,7 +13,8 @@ export const DEFAULT_CONSOLE_CONFIG: ConsoleConfig = {
   activeCartId: 'aa-001-relic-keeper',
   displayContrast: 0,
   audio: {
-    masterVolume: 0.72,
+    masterVolume: 0.76,
+    bgmVolume: 0.78,
     sfxEnabled: true,
     bgmEnabled: true,
     lcdHumEnabled: false,

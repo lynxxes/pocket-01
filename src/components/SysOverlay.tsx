@@ -214,9 +214,57 @@ export const SysOverlay: React.FC<SysOverlayProps> = ({
           )}
 
           {tab === 'audio' && (
-            <div className="space-y-3.5">
+            <div className="space-y-3">
+              {/* Prominent MUSIC: ON/OFF Toggle (never mutes mechanical button clicks) */}
+              <button
+                type="button"
+                onClick={() => onUpdateAudio({ bgmEnabled: !config.audio.bgmEnabled })}
+                className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-amber-400/30 bg-amber-400/10 p-3.5 text-left hover:border-amber-400/50"
+              >
+                <div className="pr-3">
+                  <div className="text-[10.5px] font-extrabold tracking-[0.14em] text-amber-200 uppercase">
+                    MUSIC: {config.audio.bgmEnabled ? 'ON' : 'OFF'}
+                  </div>
+                  <div className="mt-0.5 text-[9px] text-white/60">
+                    16-bit SNES/JRPG synthesizer soundtrack (mechanical clicks stay active)
+                  </div>
+                </div>
+                <span
+                  className={`shrink-0 rounded-full px-3 py-1 text-[9.5px] font-extrabold tracking-[0.14em] uppercase ${
+                    config.audio.bgmEnabled
+                      ? 'bg-emerald-400/25 text-emerald-300'
+                      : 'bg-white/10 text-white/45'
+                  }`}
+                >
+                  {config.audio.bgmEnabled ? 'ON' : 'OFF'}
+                </span>
+              </button>
+
+              {/* Independent Music Volume Slider */}
               <div className="rounded-xl border border-white/10 bg-white/4 p-3.5">
-                <div className="mb-2 flex items-center justify-between text-[10px] font-bold tracking-[0.14em] uppercase">
+                <div className="mb-1.5 flex items-center justify-between text-[10px] font-bold tracking-[0.14em] uppercase">
+                  <span>MUSIC VOLUME</span>
+                  <span className="text-amber-300">
+                    {Math.round((config.audio.bgmVolume ?? 0.78) * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round((config.audio.bgmVolume ?? 0.78) * 100)}
+                  onChange={(e) =>
+                    onUpdateAudio({ bgmVolume: Number(e.target.value) / 100 })
+                  }
+                  className="h-2 w-full cursor-pointer accent-amber-400"
+                />
+                <div className="mt-1 text-[8px] tracking-[0.08em] text-white/40 uppercase">
+                  TIP: HOLD SELECT + UP/DOWN IN GAME FOR QUICK MUSIC VOL
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-white/10 bg-white/4 p-3.5">
+                <div className="mb-1.5 flex items-center justify-between text-[10px] font-bold tracking-[0.14em] uppercase">
                   <span>MASTER VOLUME</span>
                   <span className="text-amber-300">
                     {Math.round(config.audio.masterVolume * 100)}%
@@ -238,13 +286,8 @@ export const SysOverlay: React.FC<SysOverlayProps> = ({
                 [
                   [
                     'sfxEnabled',
-                    'HARDWARE FOLEY & 8-BIT SFX',
-                    'Press/release mechanical switches, cart latches & game audio',
-                  ],
-                  [
-                    'bgmEnabled',
-                    'CHIPTUNE BACKGROUND MUSIC',
-                    'Toggleable 2-channel pulse + triangle soundtrack',
+                    'HARDWARE FOLEY & GAME SFX',
+                    'Dry mechanical switch clicks, jog ticks, cart latches & combat SFX',
                   ],
                   [
                     'lcdHumEnabled',

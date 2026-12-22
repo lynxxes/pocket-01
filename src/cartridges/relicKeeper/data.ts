@@ -1,6 +1,6 @@
 import type { TileKind } from './sprites';
 
-export type BossAbility = 'none' | 'petrify' | 'curse' | 'vault_crush';
+export type BossAbility = 'none' | 'petrify' | 'curse' | 'vault_crush' | 'blight_surge';
 
 export interface EnemyTemplate {
   id: string;
@@ -523,11 +523,21 @@ export interface RelicKeeperSave {
     talisman: string;
   };
   restoredRelicIds: string[];
+  // 8-Realm Narrative Campaign & Act II ("Return the Seals")
+  act: 1 | 2;
+  currentRealmIndex: number; // 0..7
+  realmStage: number; // 0 = Vanguard 1, 1 = Vanguard 2, 2 = Warden / Blight Boss
+  claimedRelicIds: string[]; // Act I claimed Wards (0..8)
+  returnedRelicIds: string[]; // Act II restored Wards (0..8)
+  seenArrivalRealms: string[]; // Act I realm IDs whose arrival cutscene has played
+  seenAct2Arrivals: string[]; // Act II realm IDs whose return arrival cutscene has played
+  act2Unlocked: boolean;
+  trueEndingReached: boolean;
 }
 
 export function createDefaultSave(): RelicKeeperSave {
   return {
-    version: 1,
+    version: 2,
     floor: 1,
     bestFloor: 1,
     level: 1,
@@ -543,12 +553,46 @@ export function createDefaultSave(): RelicKeeperSave {
       talisman: 't-lens',
     },
     restoredRelicIds: ['anvil'],
+    act: 1,
+    currentRealmIndex: 0,
+    realmStage: 0,
+    claimedRelicIds: [],
+    returnedRelicIds: [],
+    seenArrivalRealms: [],
+    seenAct2Arrivals: [],
+    act2Unlocked: false,
+    trueEndingReached: false,
   };
+}
+
+/**
+ * Returns global world decay level (0 = serene Sunlit world, 8 = Blight Unbound).
+ * In Act I: rises 0 -> 8 as the Curator steals each Ward.
+ * In Act II: heals 8 -> 0 as each Relic is returned to its shrine!
+ */
+export function getWorldDecayLevel(save: RelicKeeperSave): number {
+  if (save.trueEndingReached) return 0;
+  if (save.act === 2 || save.act2Unlocked) {
+    return Math.max(0, Math.min(8, 8 - save.returnedRelicIds.length));
+  }
+  return Math.max(0, Math.min(8, save.claimedRelicIds.length));
 }
 
 export function xpForNextLevel(level: number): number {
   return Math.floor(30 + (level - 1) * 24 + Math.pow(level - 1, 1.45) * 10);
 }
+
+// Per-relic permanent Curator resolve bonuses (retained in Act II so returning relics feels heroic, not punishing)
+const REALM_RELIC_BONUSES: Record<string, { atk: number; def: number; hp: number }> = {
+  'relic-seed-dawn': { atk: 2, def: 0, hp: 6 },
+  'relic-tide-bell': { atk: 0, def: 2, hp: 6 },
+  'relic-gale-compass': { atk: 3, def: 1, hp: 0 },
+  'relic-heartwood-crown': { atk: 2, def: 0, hp: 10 },
+  'relic-ember-prism': { atk: 4, def: 2, hp: 0 },
+  'relic-glacier-lens': { atk: 0, def: 3, hp: 12 },
+  'relic-aegis-shard': { atk: 4, def: 4, hp: 6 },
+  'relic-final-seal': { atk: 6, def: 2, hp: 16 },
+};
 
 export function computePlayerStats(save: RelicKeeperSave): {
   maxHp: number;
@@ -575,6 +619,15 @@ export function computePlayerStats(save: RelicKeeperSave): {
       atk += relic.atkBonus;
       def += relic.defBonus;
       maxHp += relic.hpBonus;
+    }
+  }
+
+  for (const cid of save.claimedRelicIds ?? []) {
+    const b = REALM_RELIC_BONUSES[cid];
+    if (b) {
+      atk += b.atk;
+      def += b.def;
+      maxHp += b.hp;
     }
   }
 

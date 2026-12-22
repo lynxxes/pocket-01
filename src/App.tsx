@@ -110,6 +110,31 @@ function renderContrastOSD(
   drawMiniText(ctx, sign, x + w - 6, y + 6, palette, 3, 'right');
 }
 
+function renderVolumeOSD(
+  ctx: CanvasRenderingContext2D,
+  palette: Palette2Bit,
+  bgmVolume: number,
+  bgmEnabled: boolean,
+): void {
+  const x = 36;
+  const y = SCREEN_HEIGHT - 26;
+  const w = 168;
+  const h = 18;
+  drawBox(ctx, x, y, w, h, palette, 0, 3, 2);
+  drawRect(ctx, x + 2, y + 2, w - 4, h - 4, palette, 1);
+
+  drawMiniText(ctx, 'MUSIC VOL', x + 6, y + 6, palette, 3);
+
+  const filled = bgmEnabled ? Math.round(bgmVolume * 10) : 0;
+  const barX = x + 54;
+  for (let i = 0; i < 10; i++) {
+    drawRect(ctx, barX + i * 7, y + 5, 5, 8, palette, i < filled ? 3 : 0);
+  }
+
+  const pct = bgmEnabled ? `${Math.round(bgmVolume * 100)}%` : 'OFF';
+  drawMiniText(ctx, pct, x + w - 6, y + 6, palette, 3, 'right');
+}
+
 export const App: React.FC = () => {
   const [config, setConfig] = useState<ConsoleConfig>(DEFAULT_CONSOLE_CONFIG);
   const [hydrated, setHydrated] = useState(false);
@@ -154,6 +179,7 @@ export const App: React.FC = () => {
   const pendingJogDeltaRef = useRef<number>(0);
   const pendingJogPressRef = useRef<boolean>(false);
   const contrastOsdTimerRef = useRef<number>(0);
+  const volumeOsdTimerRef = useRef<number>(0);
 
   const bootElapsedRef = useRef<number>(0);
   const bootChimePlayedRef = useRef<boolean>(false);
@@ -503,6 +529,35 @@ export const App: React.FC = () => {
         bufCtx.imageSmoothingEnabled = false;
         outCtx.imageSmoothingEnabled = false;
 
+        if (volumeOsdTimerRef.current > 0) {
+          volumeOsdTimerRef.current = Math.max(0, volumeOsdTimerRef.current - dt);
+        }
+
+        // Hardware shortcut: holding SELECT + D-Pad UP/DOWN adjusts Music Volume cleanly
+        if (
+          !overlayOpenRef.current &&
+          powerRef.current &&
+          heldRef.current.select &&
+          (justPressed.up || justPressed.down)
+        ) {
+          const delta = justPressed.up ? 0.1 : -0.1;
+          const curVol = configRef.current.audio.bgmVolume ?? 0.78;
+          const nextVol = Math.round(Math.max(0, Math.min(1, curVol + delta)) * 10) / 10;
+          const nextAudio: AudioSettings = {
+            ...configRef.current.audio,
+            bgmEnabled: nextVol > 0 ? true : configRef.current.audio.bgmEnabled,
+            bgmVolume: nextVol,
+          };
+          const nextCfg: ConsoleConfig = { ...configRef.current, audio: nextAudio };
+          setConfig(nextCfg);
+          configRef.current = nextCfg;
+          audioEngine.setSettings(nextAudio);
+          void saveConsoleConfig(nextCfg);
+          volumeOsdTimerRef.current = 1.65;
+          justPressed.up = false;
+          justPressed.down = false;
+        }
+
         if (currentPhase === 'booting') {
           bootElapsedRef.current += dt;
           if (!bootChimePlayedRef.current && bootElapsedRef.current >= BOOT_LOCK_TIME_SEC) {
@@ -548,7 +603,14 @@ export const App: React.FC = () => {
           }
         }
 
-        if (contrastOsdTimerRef.current > 0 && currentPhase !== 'powering-off') {
+        if (volumeOsdTimerRef.current > 0 && currentPhase !== 'powering-off') {
+          renderVolumeOSD(
+            bufCtx,
+            pal,
+            configRef.current.audio.bgmVolume ?? 0.78,
+            configRef.current.audio.bgmEnabled,
+          );
+        } else if (contrastOsdTimerRef.current > 0 && currentPhase !== 'powering-off') {
           renderContrastOSD(bufCtx, pal, configRef.current.displayContrast, theme.isDarkEmissive);
         }
 

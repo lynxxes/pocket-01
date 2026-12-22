@@ -7,16 +7,26 @@ import {
   drawSprite,
   drawText,
 } from '../../engine/pixelFont';
-import type { Cartridge, CartridgeContext, InputState, Palette2Bit } from '../../engine/types';
+import type {
+  Cartridge,
+  CartridgeContext,
+  InputState,
+  MusicIntensity,
+  Palette2Bit,
+} from '../../engine/types';
 import { SCREEN_HEIGHT, SCREEN_WIDTH } from '../../engine/types';
 import { renderCuratorRoom } from './curatorRoom';
 import {
-  BOSS_ROSTER,
-  CURATOR_COLLECTIBLES,
-  ENEMY_ROSTER,
+  createCutscene,
+  renderCutscene,
+  updateCutscene,
+  type ActiveCutscene,
+} from './cutscene';
+import {
   GEAR_CATALOG,
   computePlayerStats,
   createDefaultSave,
+  getWorldDecayLevel,
   xpForNextLevel,
   type BossAbility,
   type EnemyTemplate,
@@ -34,14 +44,29 @@ import {
   generatePlayableGrid,
   isSwappable,
   shuffleNonLockedTiles,
+  spreadBlightTiles,
   swapInPlace,
   type SpecialSpawn,
   type TileCell,
   type ValidMoveHint,
 } from './match3';
-import { MONSTER_SPRITES, SPECIAL_SPRITES, TILE_SPRITES, type TileKind } from './sprites';
+import {
+  REALMS,
+  REALM_RELICS,
+  WORLD_STATUS_LABELS,
+  getRealmByIndex,
+  type BorderMotif,
+  type RealmDefinition,
+} from './realms';
+import {
+  MONSTER_SPRITES,
+  REALM_ICON_SPRITES,
+  SPECIAL_SPRITES,
+  TILE_SPRITES,
+  type TileKind,
+} from './sprites';
 
-type ScreenMode = 'title' | 'expedition' | 'gear' | 'room';
+type ScreenMode = 'title' | 'map' | 'cutscene' | 'expedition' | 'gear' | 'room' | 'credits';
 type BoardState = 'idle' | 'swapping' | 'reverting' | 'flashing' | 'falling' | 'shuffling';
 type TacticalTab = 'status' | 'inspect' | 'skill-tonic' | 'skill-shatter';
 
@@ -66,6 +91,30 @@ const CELL_SIZE = 20;
 const IDLE_HINT_DELAY_SEC = 5.0;
 const TACTICAL_TABS: TacticalTab[] = ['status', 'inspect', 'skill-tonic', 'skill-shatter'];
 
+const CREDITS_LINES: string[] = [
+  'RELIC KEEPER',
+  'ACT I: THE ARCHIVE',
+  '',
+  'THE EIGHT WARDS ARE BROKEN.',
+  'THE BLIGHT NOW WALKS FREE.',
+  '',
+  'ANVIL & ALTAR STUDIO',
+  'POCKET-01 // CARTRIDGE AA-001',
+  '',
+  'DESIGN & 2-BIT ENGINE',
+  'ANVIL & ALTAR',
+  '',
+  '16-BIT SYNTH SOUNDTRACK',
+  'POCKET-01 AUDIO CHIP',
+  '',
+  'BUT THE STORY IS NOT OVER...',
+  '',
+  'ACT II UNLOCKED:',
+  'RETURN THE SEALS',
+  '',
+  'PRESS A OR START',
+];
+
 export class RelicKeeperCartridge implements Cartridge {
   public readonly id = 'aa-001-relic-keeper';
   public readonly code = 'AA-001';
@@ -80,6 +129,17 @@ export class RelicKeeperCartridge implements Cartridge {
   private mode: ScreenMode = 'title';
   private titleIndex = 0;
   private elapsed = 0;
+
+  // World Map State
+  private mapCursor = 0;
+  private mapToast: string | null = null;
+  private mapToastTimer = 0;
+
+  // Active 2-Bit RPG Cutscene
+  private activeCutscene: ActiveCutscene | null = null;
+
+  // Credits Roll State
+  private creditsScrollY = SCREEN_HEIGHT + 12;
 
   // Match-3 Expedition State
   private grid: TileCell[][] = generatePlayableGrid();
@@ -107,19 +167,21 @@ export class RelicKeeperCartridge implements Cartridge {
   private bannerSub: string | null = null;
   private bannerTimer = 0;
 
-  // Tactical Combat & Named Boss State
-  private enemyHp = 28;
-  private enemyMaxHp = 28;
-  private enemyAtk = 5;
+  // Tactical Combat & Realm Boss State
+  private enemyHp = 24;
+  private enemyMaxHp = 24;
+  private enemyAtk = 4;
   private enemyTurnCountdown = 3;
   private enemyMaxTurns = 3;
-  private enemyName = 'MIRE SLIME';
+  private enemyName = 'MEADOW SLIME';
   private enemySpriteKey = 'slime';
   private enemyWeakness: TileKind = 0;
   private enemyWeaknessLabel = 'BLADE +35%';
   private enemyAbility: BossAbility = 'none';
-  private enemyTraitDesc = 'OOZING VAULT PEST';
+  private enemyTraitDesc = 'SUN-WARMED MOSS OOZE';
   private enemyIsBoss = false;
+  private activeEnemyTpl: EnemyTemplate | null = null;
+  private bossPhase2Triggered = false;
   private enemyShakeTimer = 0;
   private playerShakeTimer = 0;
   private playerBlock = 0;
@@ -141,10 +203,6 @@ export class RelicKeeperCartridge implements Cartridge {
   private roomToast: string | null = null;
   private roomToastTimer = 0;
 
-  public getFloor(): number {
-    return this.save.floor;
-  }
-
   public renderLabelArt(
     ctx: CanvasRenderingContext2D,
     w: number,
@@ -156,7 +214,7 @@ export class RelicKeeperCartridge implements Cartridge {
     drawBox(ctx, 3, 3, w - 6, h - 6, palette, 0, 3);
 
     drawRect(ctx, 3, 3, w - 6, 14, palette, 3);
-    drawMiniText(ctx, 'AA-001 // MATCH-3 RPG', w / 2, 7, palette, 0, 'center');
+    drawMiniText(ctx, 'AA-001 // 8-REALM RPG', w / 2, 7, palette, 0, 'center');
 
     drawSprite(ctx, TILE_SPRITES[0], 18, 22, palette, 2);
     drawSprite(ctx, TILE_SPRITES[3], w / 2 - 12, 19, palette, 2);
@@ -171,7 +229,8 @@ export class RelicKeeperCartridge implements Cartridge {
     this.elapsed = 0;
     this.mode = 'title';
     this.titleIndex = 0;
-    this.spawnEnemyForFloor(this.save.floor);
+    this.mapCursor = this.save.currentRealmIndex;
+    this.activeCutscene = null;
     this.grid = generatePlayableGrid();
     this.boardState = 'idle';
     this.selectedCell = null;
@@ -179,7 +238,8 @@ export class RelicKeeperCartridge implements Cartridge {
     this.idleTimer = 0;
     this.hintPair = null;
     this.tacticalTabIndex = 0;
-    ctx.audio.startBgm('title');
+    this.spawnEncounterForCurrentStage();
+    ctx.audio.startBgm('title', 'normal');
   }
 
   public destroy(): void {
@@ -193,17 +253,21 @@ export class RelicKeeperCartridge implements Cartridge {
       ownedGearIds: [...this.save.ownedGearIds],
       equipped: { ...this.save.equipped },
       restoredRelicIds: [...this.save.restoredRelicIds],
+      claimedRelicIds: [...this.save.claimedRelicIds],
+      returnedRelicIds: [...this.save.returnedRelicIds],
+      seenArrivalRealms: [...this.save.seenArrivalRealms],
+      seenAct2Arrivals: [...this.save.seenAct2Arrivals],
     };
   }
 
   public loadSave(data: unknown): void {
+    const def = createDefaultSave();
     if (!data || typeof data !== 'object') {
-      this.save = createDefaultSave();
+      this.save = def;
     } else {
       const raw = data as Partial<RelicKeeperSave>;
-      const def = createDefaultSave();
       this.save = {
-        version: 1,
+        version: 2,
         floor: Math.max(1, Number(raw.floor) || def.floor),
         bestFloor: Math.max(1, Number(raw.bestFloor) || def.bestFloor),
         level: Math.max(1, Number(raw.level) || def.level),
@@ -221,54 +285,212 @@ export class RelicKeeperCartridge implements Cartridge {
         restoredRelicIds: Array.isArray(raw.restoredRelicIds)
           ? raw.restoredRelicIds
           : def.restoredRelicIds,
+        act: raw.act === 2 ? 2 : 1,
+        currentRealmIndex: Math.max(0, Math.min(7, Number(raw.currentRealmIndex) || 0)),
+        realmStage: Math.max(0, Math.min(2, Number(raw.realmStage) || 0)),
+        claimedRelicIds: Array.isArray(raw.claimedRelicIds) ? raw.claimedRelicIds : [],
+        returnedRelicIds: Array.isArray(raw.returnedRelicIds) ? raw.returnedRelicIds : [],
+        seenArrivalRealms: Array.isArray(raw.seenArrivalRealms) ? raw.seenArrivalRealms : [],
+        seenAct2Arrivals: Array.isArray(raw.seenAct2Arrivals) ? raw.seenAct2Arrivals : [],
+        act2Unlocked: Boolean(raw.act2Unlocked),
+        trueEndingReached: Boolean(raw.trueEndingReached),
       };
     }
     const stats = computePlayerStats(this.save);
     this.save.hp = Math.min(this.save.hp, stats.maxHp);
-    this.spawnEnemyForFloor(this.save.floor);
+    this.mapCursor = this.save.currentRealmIndex;
+    this.spawnEncounterForCurrentStage();
   }
 
-  private getEnemyTemplateForFloor(floor: number): { tpl: EnemyTemplate; tier: number } {
-    if (floor % 5 === 0) {
-      const bossNum = Math.floor(floor / 5) - 1;
-      const tpl = BOSS_ROSTER[bossNum % BOSS_ROSTER.length];
-      const tier = Math.floor(bossNum / BOSS_ROSTER.length);
-      return { tpl, tier };
+  private getCurrentRealm(): RealmDefinition {
+    return getRealmByIndex(this.save.currentRealmIndex);
+  }
+
+  private isRealmUnlocked(realmIdx: number): boolean {
+    if (this.save.act === 1) {
+      const maxUnlocked = Math.min(7, this.save.claimedRelicIds.length);
+      return realmIdx <= maxUnlocked;
     }
-    const idx = (floor - 1) % ENEMY_ROSTER.length;
-    const tier = Math.floor((floor - 1) / ENEMY_ROSTER.length);
-    return { tpl: ENEMY_ROSTER[idx], tier };
+    // Act II: Reverse progression from Realm 8 (idx 7) back down to Realm 1 (idx 0)!
+    const minUnlocked = Math.max(0, 7 - this.save.returnedRelicIds.length);
+    return realmIdx >= minUnlocked;
   }
 
-  private spawnEnemyForFloor(floor: number): void {
-    const { tpl, tier } = this.getEnemyTemplateForFloor(floor);
-    const scale = 1 + tier * 0.6 + (floor - 1) * 0.065;
+  private getTitleMenuItems(): Array<{ id: string; label: string }> {
+    if (this.save.act2Unlocked && !this.save.trueEndingReached) {
+      return [
+        { id: 'act2', label: 'ACT II: RETURN SEALS' },
+        { id: 'act1', label: 'ACT I: WORLD MAP' },
+        { id: 'room', label: "CURATOR'S ROOM" },
+        { id: 'gear', label: 'FORGE & GEAR' },
+      ];
+    }
+    return [
+      {
+        id: 'campaign',
+        label: this.save.trueEndingReached ? 'WORLD MAP (CLEAR)' : 'CAMPAIGN MAP',
+      },
+      { id: 'room', label: "CURATOR'S ROOM" },
+      { id: 'gear', label: 'FORGE & GEAR' },
+    ];
+  }
 
+  private musicIntensityForCurrentCombat(): MusicIntensity {
+    if (this.save.act === 2) {
+      return this.enemyIsBoss ? 'act2-boss' : 'act2';
+    }
+    return this.enemyIsBoss ? 'boss' : 'normal';
+  }
+
+  private openWorldMap(toast?: string): void {
+    this.mode = 'map';
+    this.mapCursor = this.save.currentRealmIndex;
+    this.mapToast = toast ?? null;
+    this.mapToastTimer = toast ? 2.4 : 0;
+    const realm = this.getCurrentRealm();
+    this.ctx?.audio.startBgm(realm.bgmTrack, this.save.act === 2 ? 'act2' : 'normal');
+  }
+
+  private openCuratorRoom(): void {
+    this.mode = 'room';
+    this.roomIndex = Math.min(REALM_RELICS.length - 1, this.save.currentRealmIndex);
+    this.roomToast = null;
+    const decay = getWorldDecayLevel(this.save);
+    if (this.save.trueEndingReached) {
+      this.ctx?.audio.startBgm('scene-true-ending', 'normal');
+    } else if (decay >= 5) {
+      this.ctx?.audio.startBgm('room-dark', 'normal');
+    } else {
+      this.ctx?.audio.startBgm('room', 'normal');
+    }
+  }
+
+  private enterRealm(realmIdx: number): void {
+    const realm = getRealmByIndex(realmIdx);
+    this.save.currentRealmIndex = realmIdx;
+    this.save.realmStage = 0;
+    this.save.floor = realmIdx * 3 + 1;
+    this.ctx?.requestSave();
+
+    const startExpeditionNow = () => {
+      this.mode = 'expedition';
+      this.grid = generatePlayableGrid();
+      this.boardState = 'idle';
+      this.selectedCell = null;
+      this.playerBlock = 0;
+      this.idleTimer = 0;
+      this.hintPair = null;
+      this.tacticalTabIndex = 0;
+      this.spawnEncounterForCurrentStage();
+      this.seedInitialRealmHazards();
+      this.ctx?.audio.startBgm(realm.bgmTrack, this.musicIntensityForCurrentCombat());
+    };
+
+    if (this.save.act === 1 && !this.save.seenArrivalRealms.includes(realm.id)) {
+      this.save.seenArrivalRealms.push(realm.id);
+      this.ctx?.requestSave();
+      this.activeCutscene = createCutscene(
+        realm,
+        1,
+        'ARRIVAL',
+        realm.act1Arrival,
+        this.ctx?.audio ?? null,
+        startExpeditionNow,
+      );
+      this.mode = 'cutscene';
+      return;
+    }
+
+    if (this.save.act === 2 && !this.save.seenAct2Arrivals.includes(realm.id)) {
+      this.save.seenAct2Arrivals.push(realm.id);
+      this.ctx?.requestSave();
+      this.activeCutscene = createCutscene(
+        realm,
+        2,
+        'RETURN',
+        realm.act2Arrival,
+        this.ctx?.audio ?? null,
+        startExpeditionNow,
+      );
+      this.mode = 'cutscene';
+      return;
+    }
+
+    startExpeditionNow();
+  }
+
+  private spawnEncounterForCurrentStage(): void {
+    const realm = this.getCurrentRealm();
+    const stage = this.save.realmStage;
+    const isAct2 = this.save.act === 2;
+
+    let tpl: EnemyTemplate;
+    if (stage >= 2) {
+      tpl = isAct2 ? realm.blightBoss : realm.warden;
+    } else {
+      const base = realm.vanguards[stage % 2];
+      if (isAct2) {
+        // Act II Corrupted Blight Vanguard scaling
+        const reverseSteps = 7 - realm.index;
+        const scale = 1.65 + reverseSteps * 0.18;
+        tpl = {
+          ...base,
+          name: `BLIGHT ${base.name.split(' ')[1] ?? base.name}`.slice(0, 14),
+          baseHp: Math.round(base.baseHp * scale),
+          baseAtk: Math.round(base.baseAtk * (1.28 + reverseSteps * 0.05)),
+          ability: stage === 1 ? 'blight_surge' : 'curse',
+          traitDesc: 'CORRUPTED BLIGHT SPAWN',
+        };
+      } else {
+        tpl = base;
+      }
+    }
+
+    this.activeEnemyTpl = tpl;
     this.enemyIsBoss = Boolean(tpl.isBoss);
-    this.enemyName = tier > 0 ? `${tpl.name} ${tier + 1}` : tpl.name;
+    this.bossPhase2Triggered = false;
+    this.enemyName = tpl.name;
     this.enemySpriteKey = tpl.spriteKey;
-    this.enemyMaxHp = Math.round(tpl.baseHp * scale);
+    this.enemyMaxHp = tpl.baseHp;
     this.enemyHp = this.enemyMaxHp;
-    this.enemyAtk = Math.round(tpl.baseAtk * (1 + tier * 0.45 + (floor - 1) * 0.055));
+    this.enemyAtk = tpl.baseAtk;
     this.enemyMaxTurns = tpl.attackTurns;
     this.enemyTurnCountdown = tpl.attackTurns;
     this.enemyWeakness = tpl.weakness;
     this.enemyWeaknessLabel = tpl.weaknessLabel;
     this.enemyAbility = tpl.ability;
     this.enemyTraitDesc = tpl.traitDesc;
-
-    if (this.enemyIsBoss) {
-      this.showBanner('BOSS ENCOUNTER!', this.enemyName.slice(0, 16), 1.35);
-      this.triggerJuice(0.04, 0.22);
-    }
+    this.battleLog = this.enemyIsBoss
+      ? `${isAct2 ? 'BLIGHT' : 'WARDEN'}: ${this.enemyName}!`
+      : `R${realm.index + 1} ${stage + 1}/3: ${this.enemyName}`;
   }
 
-  private switchMode(next: ScreenMode): void {
-    this.mode = next;
-    this.resetIdleHint();
-    if (next === 'title') this.ctx?.audio.startBgm('title');
-    else if (next === 'expedition' || next === 'gear') this.ctx?.audio.startBgm('expedition');
-    else if (next === 'room') this.ctx?.audio.startBgm('room');
+  private seedInitialRealmHazards(): void {
+    const realmIdx = this.save.currentRealmIndex;
+    const isAct2 = this.save.act === 2;
+
+    if (isAct2) {
+      // Act II: Blight corruption tiles + stone locks right on entry!
+      this.applyBoardHazard('blight', this.enemyIsBoss ? 2 : 1);
+      if (this.enemyIsBoss) {
+        this.applyBoardHazard('stone', 2);
+      }
+      return;
+    }
+
+    // Act I: Progressive hazard ramp across the 8 Realms
+    if (realmIdx >= 6) {
+      // Realm 7 (Ashen Wastes) & Realm 8 (Hollow Threshold): intensified corruption hazards!
+      this.applyBoardHazard('stone', 2);
+      this.applyBoardHazard('curse', 2);
+    } else if (realmIdx >= 4) {
+      // Realm 5 & 6: Stone + Curse hazards
+      this.applyBoardHazard('stone', 1);
+      this.applyBoardHazard('curse', 1);
+    } else if (realmIdx >= 2) {
+      // Realm 3 & 4: Stone-Locked tiles
+      this.applyBoardHazard('stone', 1);
+    }
   }
 
   private resetIdleHint(): void {
@@ -276,33 +498,35 @@ export class RelicKeeperCartridge implements Cartridge {
     this.hintPair = null;
   }
 
-  private triggerJuice(hitStopSec = 0.04, shakeSec = 0.16): void {
+  private triggerJuice(hitStopSec = 0.04, shakeSec = 0.14): void {
     this.hitStopTimer = Math.max(this.hitStopTimer, hitStopSec);
     this.screenShakeTimer = Math.max(this.screenShakeTimer, shakeSec);
   }
 
-  private showBanner(title: string, sub: string, duration = 1.15): void {
+  private addPop(text: string, x: number, y: number, inverted = false): void {
+    this.pops.push({ text, x, y, ttl: 0.95, inverted });
+    if (this.pops.length > 10) {
+      this.pops.shift();
+    }
+  }
+
+  private showBanner(title: string, sub: string, duration = 1.45): void {
     this.bannerTitle = title;
     this.bannerSub = sub;
     this.bannerTimer = duration;
   }
 
-  private addPop(text: string, x: number, y: number, inverted = false): void {
-    this.pops.push({ text, x, y, ttl: 0.95, inverted });
-  }
+  // ============================================================================
+  // MAIN UPDATE LOOP
+  // ============================================================================
 
   public update(dt: number, input: InputState): void {
     this.elapsed += dt;
 
-    // 40ms Hit-Stop Freeze Frame for tactile impact juice
-    if (this.hitStopTimer > 0) {
-      this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
-      return;
+    if (this.mapToastTimer > 0) {
+      this.mapToastTimer = Math.max(0, this.mapToastTimer - dt);
+      if (this.mapToastTimer === 0) this.mapToast = null;
     }
-
-    if (this.screenShakeTimer > 0) this.screenShakeTimer = Math.max(0, this.screenShakeTimer - dt);
-    if (this.enemyShakeTimer > 0) this.enemyShakeTimer = Math.max(0, this.enemyShakeTimer - dt);
-    if (this.playerShakeTimer > 0) this.playerShakeTimer = Math.max(0, this.playerShakeTimer - dt);
     if (this.bannerTimer > 0) {
       this.bannerTimer = Math.max(0, this.bannerTimer - dt);
       if (this.bannerTimer === 0) {
@@ -317,10 +541,6 @@ export class RelicKeeperCartridge implements Cartridge {
     if (this.shuffleBannerTimer > 0) {
       this.shuffleBannerTimer = Math.max(0, this.shuffleBannerTimer - dt);
     }
-    if (this.flashFx) {
-      this.flashFx.ttl -= dt;
-      if (this.flashFx.ttl <= 0) this.flashFx = null;
-    }
     if (this.gearToastTimer > 0) {
       this.gearToastTimer = Math.max(0, this.gearToastTimer - dt);
       if (this.gearToastTimer === 0) this.gearToast = null;
@@ -328,6 +548,14 @@ export class RelicKeeperCartridge implements Cartridge {
     if (this.roomToastTimer > 0) {
       this.roomToastTimer = Math.max(0, this.roomToastTimer - dt);
       if (this.roomToastTimer === 0) this.roomToast = null;
+    }
+    if (this.enemyShakeTimer > 0) this.enemyShakeTimer = Math.max(0, this.enemyShakeTimer - dt);
+    if (this.playerShakeTimer > 0) this.playerShakeTimer = Math.max(0, this.playerShakeTimer - dt);
+    if (this.screenShakeTimer > 0) this.screenShakeTimer = Math.max(0, this.screenShakeTimer - dt);
+
+    if (this.flashFx) {
+      this.flashFx.ttl -= dt;
+      if (this.flashFx.ttl <= 0) this.flashFx = null;
     }
 
     for (let i = this.pops.length - 1; i >= 0; i--) {
@@ -338,7 +566,28 @@ export class RelicKeeperCartridge implements Cartridge {
 
     if (this.mode === 'title') {
       this.updateTitle(input);
+    } else if (this.mode === 'map') {
+      this.updateWorldMap(input);
+    } else if (this.mode === 'cutscene') {
+      if (this.activeCutscene) {
+        const done = updateCutscene(
+          this.activeCutscene,
+          dt,
+          input,
+          this.ctx?.audio ?? null,
+          this.ctx?.haptics,
+        );
+        if (done) {
+          this.activeCutscene = null;
+        }
+      }
+    } else if (this.mode === 'credits') {
+      this.updateCredits(dt, input);
     } else if (this.mode === 'expedition') {
+      if (this.hitStopTimer > 0) {
+        this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
+        return;
+      }
       this.updateExpedition(dt, input);
     } else if (this.mode === 'gear') {
       this.updateGear(input);
@@ -348,38 +597,116 @@ export class RelicKeeperCartridge implements Cartridge {
   }
 
   private updateTitle(input: InputState): void {
-    const items = 3;
+    const items = this.getTitleMenuItems();
+    const len = items.length;
+    if (this.titleIndex >= len) this.titleIndex = 0;
+
     if (input.justPressed.up || input.jogDelta > 0) {
-      this.titleIndex = (this.titleIndex + items - 1) % items;
+      this.titleIndex = (this.titleIndex + len - 1) % len;
       this.ctx?.audio.playMoveCursor();
     } else if (input.justPressed.down || input.jogDelta < 0) {
-      this.titleIndex = (this.titleIndex + 1) % items;
+      this.titleIndex = (this.titleIndex + 1) % len;
       this.ctx?.audio.playMoveCursor();
-    } else if (input.justPressed.a || input.justPressed.start || input.jogPressed) {
+    }
+
+    if (input.justPressed.a || input.justPressed.start || input.jogPressed) {
       this.ctx?.audio.playSelect();
-      if (this.titleIndex === 0) this.switchMode('expedition');
-      else if (this.titleIndex === 1) this.switchMode('room');
-      else this.switchMode('gear');
-    } else if (input.tap) {
-      const ty = input.tap.y;
-      if (ty >= 88 && ty < 104) {
-        this.titleIndex = 0;
-        this.ctx?.audio.playSelect();
-        this.switchMode('expedition');
-      } else if (ty >= 104 && ty < 120) {
-        this.titleIndex = 1;
-        this.ctx?.audio.playSelect();
-        this.switchMode('room');
-      } else if (ty >= 120 && ty < 138) {
-        this.titleIndex = 2;
-        this.ctx?.audio.playSelect();
-        this.switchMode('gear');
+      this.ctx?.haptics(12);
+      const picked = items[this.titleIndex];
+      if (!picked) return;
+      if (picked.id === 'act2') {
+        this.save.act = 2;
+        if (this.save.returnedRelicIds.length < 8) {
+          this.save.currentRealmIndex = Math.max(0, 7 - this.save.returnedRelicIds.length);
+        }
+        this.openWorldMap('ACT II: RETURN THE SEALS');
+      } else if (picked.id === 'act1' || picked.id === 'campaign') {
+        if (picked.id === 'act1') this.save.act = 1;
+        this.openWorldMap();
+      } else if (picked.id === 'room') {
+        this.openCuratorRoom();
+      } else if (picked.id === 'gear') {
+        this.mode = 'gear';
+        this.gearToast = null;
       }
     }
   }
 
-  private anyInputActive(input: InputState): boolean {
-    return (
+  private updateWorldMap(input: InputState): void {
+    const stepDir =
+      input.justPressed.right || input.justPressed.down || input.jogDelta < 0
+        ? 1
+        : input.justPressed.left || input.justPressed.up || input.jogDelta > 0
+          ? -1
+          : 0;
+
+    if (stepDir !== 0) {
+      this.mapCursor = (this.mapCursor + stepDir + REALMS.length) % REALMS.length;
+      this.ctx?.audio.playMoveCursor();
+      // Live preview of each realm's unique 16-bit theme as you browse the World Map!
+      const previewRealm = getRealmByIndex(this.mapCursor);
+      this.ctx?.audio.startBgm(previewRealm.bgmTrack, this.save.act === 2 ? 'act2' : 'normal');
+    }
+
+    if (input.justPressed.select) {
+      this.ctx?.audio.playSelect();
+      this.mode = 'gear';
+      this.gearToast = null;
+      return;
+    }
+
+    if (input.justPressed.start) {
+      this.ctx?.audio.playSelect();
+      this.openCuratorRoom();
+      return;
+    }
+
+    if (input.justPressed.b) {
+      this.ctx?.audio.playCancel();
+      this.mode = 'title';
+      this.ctx?.audio.startBgm('title', 'normal');
+      return;
+    }
+
+    if (input.justPressed.a || input.jogPressed) {
+      if (!this.isRealmUnlocked(this.mapCursor)) {
+        this.ctx?.audio.playInvalid();
+        this.ctx?.haptics([10, 15, 10]);
+        this.mapToast =
+          this.save.act === 2
+            ? `RETURN SEAL IN REALM ${Math.max(1, 8 - this.save.returnedRelicIds.length)} FIRST`
+            : `CLAIM RELIC IN REALM ${Math.min(8, this.save.claimedRelicIds.length + 1)} FIRST`;
+        this.mapToastTimer = 2.0;
+        return;
+      }
+      this.ctx?.audio.playSelect();
+      this.ctx?.haptics(12);
+      this.enterRealm(this.mapCursor);
+    }
+  }
+
+  private updateCredits(dt: number, input: InputState): void {
+    this.creditsScrollY -= dt * 19;
+    const totalHeight = CREDITS_LINES.length * 13 + 30;
+    const finishedScroll = this.creditsScrollY < -totalHeight;
+
+    if (finishedScroll || input.justPressed.a || input.justPressed.start || input.jogPressed) {
+      this.ctx?.audio.playSelect();
+      this.ctx?.haptics(14);
+      // Unlock & launch Act II: Return the Seals seamlessly with current gear and level!
+      this.save.act2Unlocked = true;
+      this.save.act = 2;
+      this.save.currentRealmIndex = 7; // Start at Realm 8 (Hollow Threshold) -> Realm 1!
+      this.save.realmStage = 0;
+      const stats = computePlayerStats(this.save);
+      this.save.hp = stats.maxHp;
+      this.ctx?.requestSave();
+      this.openWorldMap('ACT II UNLOCKED: RETURN SEALS!');
+    }
+  }
+
+  private updateExpedition(dt: number, input: InputState): void {
+    const anyInput =
       input.justPressed.up ||
       input.justPressed.down ||
       input.justPressed.left ||
@@ -390,82 +717,73 @@ export class RelicKeeperCartridge implements Cartridge {
       input.justPressed.start ||
       input.jogDelta !== 0 ||
       input.jogPressed ||
-      input.tap !== null
-    );
-  }
+      input.tap !== null;
 
-  private updateExpedition(dt: number, input: InputState): void {
-    if (this.anyInputActive(input)) {
+    if (anyInput) {
       this.resetIdleHint();
+    }
+
+    if (input.justPressed.start) {
+      this.ctx?.audio.playCancel();
+      this.openWorldMap();
+      return;
     }
 
     if (input.justPressed.select) {
       this.ctx?.audio.playSelect();
-      this.switchMode('gear');
-      return;
-    }
-    if (input.justPressed.start) {
-      this.ctx?.audio.playCancel();
-      this.switchMode('title');
+      this.mode = 'gear';
+      this.gearToast = null;
       return;
     }
 
-    // Knurled Jog Wheel Tactical Sidebar & Burst Trigger (available anytime board is idle!)
+    // Knurled Jog Wheel in combat: cycle tactical sidebar tabs
     if (input.jogDelta !== 0) {
       const step = input.jogDelta > 0 ? -1 : 1;
       this.tacticalTabIndex =
         (this.tacticalTabIndex + step + TACTICAL_TABS.length) % TACTICAL_TABS.length;
-      const tab = TACTICAL_TABS[this.tacticalTabIndex];
-      if (tab === 'inspect') this.battleLog = `WEAK: ${this.enemyWeaknessLabel}`;
-      else if (tab === 'skill-tonic') this.battleLog = 'JOG CLICK: TONIC (+18 HP)';
-      else if (tab === 'skill-shatter') this.battleLog = 'JOG CLICK: CLEAR HAZARDS';
-      else this.battleLog = 'STATUS // MATCH 3 TILES';
+      const activeTab = TACTICAL_TABS[this.tacticalTabIndex];
+      if (activeTab === 'inspect') {
+        this.battleLog = `WEAK: ${this.enemyWeaknessLabel}`;
+      } else if (activeTab === 'skill-tonic') {
+        this.battleLog = 'JOG PRESS: TONIC (25G)';
+      } else if (activeTab === 'skill-shatter') {
+        this.battleLog = 'JOG PRESS: PURGE (2 SHD)';
+      } else {
+        this.battleLog = `ATK IN ${this.enemyTurnCountdown} // DMG ${this.enemyAtk}`;
+      }
     }
 
+    // Inward Jog Wheel Press: fires charged BURST or active skill
     if (input.jogPressed && this.boardState === 'idle') {
+      const activeTab = TACTICAL_TABS[this.tacticalTabIndex];
+      if (this.relicCharge >= 100 && (activeTab === 'status' || activeTab === 'inspect')) {
+        this.triggerRelicBurst();
+        return;
+      }
+      if (activeTab === 'skill-tonic') {
+        this.useArchivistTonic();
+        return;
+      }
+      if (activeTab === 'skill-shatter') {
+        this.useRunicShatter();
+        return;
+      }
       if (this.relicCharge >= 100) {
         this.triggerRelicBurst();
         return;
       }
-      const tab = TACTICAL_TABS[this.tacticalTabIndex];
-      if (tab === 'skill-tonic') {
-        this.useTonicSkill();
-        return;
-      }
-      if (tab === 'skill-shatter') {
-        this.useShatterSkill();
-        return;
-      }
-      // Quick toggle between Status & Enemy Inspect
-      this.tacticalTabIndex = this.tacticalTabIndex === 1 ? 0 : 1;
-      this.ctx?.audio.playSelect();
+      this.tacticalTabIndex = activeTab === 'inspect' ? 0 : 1;
+      this.battleLog =
+        this.tacticalTabIndex === 1
+          ? `WEAK: ${this.enemyWeaknessLabel}`
+          : `BURST ${Math.floor(this.relicCharge)}%`;
+      this.ctx?.audio.playMoveCursor();
       return;
     }
 
-    // --- Board State Machine ---
-    if (this.boardState === 'shuffling') {
+    // --- Board Animation States ---
+    if (this.boardState === 'swapping') {
       this.stateTimer -= dt;
-      if (this.stateTimer <= 0) {
-        shuffleNonLockedTiles(this.grid);
-        this.boardState = 'idle';
-        this.battleLog = 'BOARD SHUFFLED!';
-      }
-      return;
-    }
-
-    if (this.boardState === 'swapping' || this.boardState === 'reverting') {
-      this.stateTimer -= dt;
-      const p = Math.max(0, this.stateTimer / 0.13);
-      if (this.pendingSwap) {
-        const { r1, c1, r2, c2 } = this.pendingSwap;
-        const dx = (c2 - c1) * CELL_SIZE;
-        const dy = (r2 - r1) * CELL_SIZE;
-        this.grid[r1][c1].offsetX = dx * p;
-        this.grid[r1][c1].offsetY = dy * p;
-        this.grid[r2][c2].offsetX = -dx * p;
-        this.grid[r2][c2].offsetY = -dy * p;
-      }
-
       if (this.stateTimer <= 0 && this.pendingSwap) {
         const { r1, c1, r2, c2 } = this.pendingSwap;
         this.grid[r1][c1].offsetX = 0;
@@ -473,38 +791,71 @@ export class RelicKeeperCartridge implements Cartridge {
         this.grid[r2][c2].offsetX = 0;
         this.grid[r2][c2].offsetY = 0;
 
-        if (this.boardState === 'swapping') {
-          const cellA = this.grid[r1][c1];
-          const cellB = this.grid[r2][c2];
+        swapInPlace(this.grid, r1, c1, r2, c2);
+        const cellA = this.grid[r1][c1];
+        const cellB = this.grid[r2][c2];
 
-          // 1. Check Special-Tile Swap Combos (Void Prism + any, or Special + Special)
-          if (canTriggerSpecialSwap(cellA, cellB)) {
-            this.comboCount = 1;
-            this.executeSpecialSwapCombo(r1, c1, r2, c2);
-            return;
-          }
-
-          // 2. Check Normal 3+ / 4 / L-T / 5 Matches
+        if (canTriggerSpecialSwap(cellA, cellB)) {
+          this.comboCount = 1;
+          this.executeSpecialSwap(r1, c1, r2, c2);
+        } else {
           const analysis = analyzeMatches(this.grid, [
             { r: r2, c: c2 },
             { r: r1, c: c1 },
           ]);
           if (analysis.cells.length > 0) {
             this.comboCount = 1;
-            this.resolveMatchAnalysis(analysis);
+            this.resolveAnalysis(analysis);
           } else {
-            // Invalid swap -> snap back with dull low thud + light haptic tap (NO turn cost!)
             swapInPlace(this.grid, r1, c1, r2, c2);
+            const dx = (c2 - c1) * CELL_SIZE;
+            const dy = (r2 - r1) * CELL_SIZE;
+            this.grid[r1][c1].offsetX = dx * 0.65;
+            this.grid[r1][c1].offsetY = dy * 0.65;
+            this.grid[r2][c2].offsetX = -dx * 0.65;
+            this.grid[r2][c2].offsetY = -dy * 0.65;
             this.boardState = 'reverting';
-            this.stateTimer = 0.13;
+            this.stateTimer = 0.14;
             this.ctx?.audio.playInvalid();
-            this.ctx?.haptics(6);
+            this.ctx?.haptics(8);
             this.battleLog = 'NO MATCH!';
           }
-        } else {
-          this.boardState = 'idle';
-          this.pendingSwap = null;
         }
+      } else if (this.pendingSwap) {
+        const p = 1 - Math.max(0, this.stateTimer / 0.12);
+        const { r1, c1, r2, c2 } = this.pendingSwap;
+        const dx = (c2 - c1) * CELL_SIZE * p;
+        const dy = (r2 - r1) * CELL_SIZE * p;
+        this.grid[r1][c1].offsetX = dx;
+        this.grid[r1][c1].offsetY = dy;
+        this.grid[r2][c2].offsetX = -dx;
+        this.grid[r2][c2].offsetY = -dy;
+      }
+      return;
+    }
+
+    if (this.boardState === 'reverting') {
+      this.stateTimer -= dt;
+      if (this.pendingSwap) {
+        const frac = Math.max(0, this.stateTimer / 0.14);
+        const { r1, c1, r2, c2 } = this.pendingSwap;
+        const dx = (c2 - c1) * CELL_SIZE * 0.65 * frac;
+        const dy = (r2 - r1) * CELL_SIZE * 0.65 * frac;
+        this.grid[r1][c1].offsetX = dx;
+        this.grid[r1][c1].offsetY = dy;
+        this.grid[r2][c2].offsetX = -dx;
+        this.grid[r2][c2].offsetY = -dy;
+      }
+      if (this.stateTimer <= 0) {
+        if (this.pendingSwap) {
+          const { r1, c1, r2, c2 } = this.pendingSwap;
+          this.grid[r1][c1].offsetX = 0;
+          this.grid[r1][c1].offsetY = 0;
+          this.grid[r2][c2].offsetX = 0;
+          this.grid[r2][c2].offsetY = 0;
+        }
+        this.pendingSwap = null;
+        this.boardState = 'idle';
       }
       return;
     }
@@ -512,104 +863,98 @@ export class RelicKeeperCartridge implements Cartridge {
     if (this.boardState === 'flashing') {
       this.stateTimer -= dt;
       if (this.stateTimer <= 0) {
-        // Materialize newly forged Special Power Tiles before collapsing the board!
-        for (const spawn of this.pendingSpawns) {
-          const cell = this.grid[spawn.r][spawn.c];
+        for (const sp of this.pendingSpawns) {
+          const cell = this.grid[sp.r][sp.c];
           cell.matched = false;
-          cell.kind = spawn.kind;
-          cell.special = spawn.special;
+          cell.kind = sp.kind;
+          cell.special = sp.special;
           cell.hazard = 'none';
           cell.curseTurns = 0;
         }
         this.pendingSpawns = [];
         collapseAndRefill(this.grid, CELL_SIZE);
         this.boardState = 'falling';
-        this.stateTimer = 0.2;
       }
       return;
     }
 
     if (this.boardState === 'falling') {
-      const speed = CELL_SIZE * 14.5 * dt;
-      let anyMoving = false;
+      let stillMoving = false;
+      const fallSpeed = 235 * dt;
       for (let r = 0; r < GRID_SIZE; r++) {
         for (let c = 0; c < GRID_SIZE; c++) {
           const cell = this.grid[r][c];
           if (cell.offsetY < 0) {
-            cell.offsetY = Math.min(0, cell.offsetY + speed);
-            if (cell.offsetY < 0) anyMoving = true;
+            cell.offsetY = Math.min(0, cell.offsetY + fallSpeed);
+            if (cell.offsetY < 0) stillMoving = true;
           }
         }
       }
-
-      if (!anyMoving) {
+      if (!stillMoving) {
         const cascade = analyzeMatches(this.grid);
         if (cascade.cells.length > 0) {
           this.comboCount++;
-          this.resolveMatchAnalysis(cascade);
+          this.resolveAnalysis(cascade);
         } else {
-          this.boardState = 'idle';
-          this.pendingSwap = null;
-          this.onTurnResolved();
-
-          // Deadlock Detection & Auto-Shuffle (no player penalty!)
-          if (findValidMovePair(this.grid) === null) {
-            this.triggerAutoShuffle();
-          }
+          this.finishPlayerTurn();
         }
       }
       return;
     }
 
-    // --- Idle State: 5-Second Hint Timer & Player Input ---
+    if (this.boardState === 'shuffling') {
+      this.stateTimer -= dt;
+      if (this.stateTimer <= 0) {
+        shuffleNonLockedTiles(this.grid);
+        this.boardState = 'idle';
+        this.resetIdleHint();
+        this.battleLog = 'BOARD SHUFFLED!';
+        this.ctx?.audio.playSelect();
+      }
+      return;
+    }
+
+    // --- Idle Input & 5-Second Auto Hint ---
     this.idleTimer += dt;
     if (this.idleTimer >= IDLE_HINT_DELAY_SEC && !this.hintPair) {
       this.hintPair = findValidMovePair(this.grid);
-      if (!this.hintPair) {
-        this.triggerAutoShuffle();
-        return;
-      }
     }
 
     if (input.tap) {
-      const tc = Math.floor((input.tap.x - BOARD_X) / CELL_SIZE);
-      const tr = Math.floor((input.tap.y - BOARD_Y) / CELL_SIZE);
-      if (tr >= 0 && tr < GRID_SIZE && tc >= 0 && tc < GRID_SIZE) {
-        this.cursorR = tr;
-        this.cursorC = tc;
-        this.handleTileSelect();
+      const { x, y } = input.tap;
+      if (
+        x >= BOARD_X &&
+        x < BOARD_X + GRID_SIZE * CELL_SIZE &&
+        y >= BOARD_Y &&
+        y < BOARD_Y + GRID_SIZE * CELL_SIZE
+      ) {
+        const tc = Math.floor((x - BOARD_X) / CELL_SIZE);
+        const tr = Math.floor((y - BOARD_Y) / CELL_SIZE);
+        this.handleTileActivate(tr, tc);
+        return;
+      }
+      if (x >= 134 && y >= 134 && y <= 156 && this.relicCharge >= 100) {
+        this.triggerRelicBurst();
         return;
       }
     }
 
-    let dr = 0;
-    let dc = 0;
-    if (input.justPressed.up) dr = -1;
-    else if (input.justPressed.down) dr = 1;
-    else if (input.justPressed.left) dc = -1;
-    else if (input.justPressed.right) dc = 1;
-
-    if (dr !== 0 || dc !== 0) {
-      const nr = Math.max(0, Math.min(GRID_SIZE - 1, this.cursorR + dr));
-      const nc = Math.max(0, Math.min(GRID_SIZE - 1, this.cursorC + dc));
-      if (this.selectedCell) {
-        const { r, c } = this.selectedCell;
-        if (Math.abs(nr - r) + Math.abs(nc - c) === 1) {
-          this.cursorR = nr;
-          this.cursorC = nc;
-          this.beginSwap(r, c, nr, nc);
-          return;
-        }
-      }
-      if (nr !== this.cursorR || nc !== this.cursorC) {
-        this.cursorR = nr;
-        this.cursorC = nc;
-        this.ctx?.audio.playMoveCursor();
-      }
+    if (input.justPressed.up) {
+      this.cursorR = (this.cursorR + GRID_SIZE - 1) % GRID_SIZE;
+      this.ctx?.audio.playMoveCursor();
+    } else if (input.justPressed.down) {
+      this.cursorR = (this.cursorR + 1) % GRID_SIZE;
+      this.ctx?.audio.playMoveCursor();
+    } else if (input.justPressed.left) {
+      this.cursorC = (this.cursorC + GRID_SIZE - 1) % GRID_SIZE;
+      this.ctx?.audio.playMoveCursor();
+    } else if (input.justPressed.right) {
+      this.cursorC = (this.cursorC + 1) % GRID_SIZE;
+      this.ctx?.audio.playMoveCursor();
     }
 
     if (input.justPressed.a) {
-      this.handleTileSelect();
+      this.handleTileActivate(this.cursorR, this.cursorC);
     } else if (input.justPressed.b) {
       if (this.selectedCell) {
         this.selectedCell = null;
@@ -617,302 +962,285 @@ export class RelicKeeperCartridge implements Cartridge {
       } else if (this.relicCharge >= 100) {
         this.triggerRelicBurst();
       } else {
+        this.openWorldMap();
         this.ctx?.audio.playCancel();
       }
     }
   }
 
-  private triggerAutoShuffle(): void {
-    this.boardState = 'shuffling';
-    this.stateTimer = 0.85;
-    this.shuffleBannerTimer = 0.95;
-    this.selectedCell = null;
-    this.hintPair = null;
-    this.idleTimer = 0;
-    this.battleLog = 'NO MOVES // SHUFFLING';
-    this.ctx?.audio.playCartFrictionTick();
-    this.ctx?.audio.playMoveCursor();
-    this.ctx?.haptics([8, 18, 8]);
-  }
+  private handleTileActivate(r: number, c: number): void {
+    this.cursorR = r;
+    this.cursorC = c;
+    const target = this.grid[r][c];
 
-  private useTonicSkill(): void {
-    const cost = 25;
-    const stats = computePlayerStats(this.save);
-    if (this.save.hp >= stats.maxHp) {
-      this.battleLog = 'HP ALREADY FULL!';
+    if (!isSwappable(target)) {
       this.ctx?.audio.playInvalid();
-      return;
-    }
-    if (this.save.gold < cost) {
-      this.battleLog = `NEED ${cost}G FOR TONIC`;
-      this.ctx?.audio.playInvalid();
-      return;
-    }
-    this.save.gold -= cost;
-    const heal = Math.min(stats.maxHp - this.save.hp, 18 + this.save.level * 2);
-    this.save.hp += heal;
-    this.addPop(`+${heal} HP`, 182, 100, true);
-    this.battleLog = `TONIC USED! +${heal} HP`;
-    this.ctx?.audio.playHeal();
-    this.ctx?.haptics(12);
-    this.ctx?.requestSave();
-  }
-
-  private useShatterSkill(): void {
-    const cost = 2;
-    let hazardCount = 0;
-    for (let r = 0; r < GRID_SIZE; r++) {
-      for (let c = 0; c < GRID_SIZE; c++) {
-        if (this.grid[r][c].hazard !== 'none') hazardCount++;
-      }
-    }
-    if (hazardCount === 0) {
-      this.battleLog = 'NO HAZARDS ON BOARD!';
-      this.ctx?.audio.playInvalid();
-      return;
-    }
-    if (this.save.shards < cost) {
-      this.battleLog = `NEED ${cost} SHD TO SHATTER`;
-      this.ctx?.audio.playInvalid();
-      return;
-    }
-    this.save.shards -= cost;
-    for (let r = 0; r < GRID_SIZE; r++) {
-      for (let c = 0; c < GRID_SIZE; c++) {
-        this.grid[r][c].hazard = 'none';
-        this.grid[r][c].curseTurns = 0;
-      }
-    }
-    this.triggerJuice(0.04, 0.16);
-    this.addPop('PURGED!', 66, 76, true);
-    this.battleLog = `SHATTERED ${hazardCount} HAZARDS!`;
-    this.ctx?.audio.playRelicSparkle();
-    this.ctx?.haptics([12, 16, 12]);
-    this.ctx?.requestSave();
-  }
-
-  private handleTileSelect(): void {
-    const cell = this.grid[this.cursorR][this.cursorC];
-    if (!isSwappable(cell)) {
-      this.ctx?.audio.playInvalid();
-      this.ctx?.haptics(6);
-      this.battleLog = 'STONE LOCKED! MATCH NEXT';
+      this.ctx?.haptics(8);
+      this.battleLog = 'STONE LOCKED! MATCH NEARBY';
       return;
     }
 
     if (!this.selectedCell) {
-      this.selectedCell = { r: this.cursorR, c: this.cursorC };
+      this.selectedCell = { r, c };
       this.ctx?.audio.playSelect();
       return;
     }
 
-    const { r, c } = this.selectedCell;
-    if (r === this.cursorR && c === this.cursorC) {
+    if (this.selectedCell.r === r && this.selectedCell.c === c) {
       this.selectedCell = null;
       this.ctx?.audio.playCancel();
       return;
     }
 
-    if (Math.abs(r - this.cursorR) + Math.abs(c - this.cursorC) === 1) {
-      this.beginSwap(r, c, this.cursorR, this.cursorC);
+    const dist = Math.abs(this.selectedCell.r - r) + Math.abs(this.selectedCell.c - c);
+    if (dist === 1) {
+      this.pendingSwap = {
+        r1: this.selectedCell.r,
+        c1: this.selectedCell.c,
+        r2: r,
+        c2: c,
+      };
+      this.selectedCell = null;
+      this.boardState = 'swapping';
+      this.stateTimer = 0.12;
+      this.ctx?.audio.playMoveCursor();
     } else {
-      this.selectedCell = { r: this.cursorR, c: this.cursorC };
+      this.selectedCell = { r, c };
       this.ctx?.audio.playSelect();
     }
   }
 
-  private beginSwap(r1: number, c1: number, r2: number, c2: number): void {
-    if (!isSwappable(this.grid[r1][c1]) || !isSwappable(this.grid[r2][c2])) {
-      this.selectedCell = null;
+  private useArchivistTonic(): void {
+    const stats = computePlayerStats(this.save);
+    if (this.save.gold < 25) {
       this.ctx?.audio.playInvalid();
-      this.ctx?.haptics(6);
-      this.battleLog = 'STONE LOCKED! MATCH NEXT';
+      this.battleLog = 'NEED 25 GOLD FOR TONIC';
       return;
     }
-    this.selectedCell = null;
-    swapInPlace(this.grid, r1, c1, r2, c2);
-    this.pendingSwap = { r1, c1, r2, c2 };
-    this.boardState = 'swapping';
-    this.stateTimer = 0.13;
-    this.ctx?.audio.playMoveCursor();
+    if (this.save.hp >= stats.maxHp) {
+      this.ctx?.audio.playInvalid();
+      this.battleLog = 'HP ALREADY FULL!';
+      return;
+    }
+    this.save.gold -= 25;
+    const heal = Math.min(stats.maxHp - this.save.hp, 18 + this.save.level * 2);
+    this.save.hp += heal;
+    this.ctx?.audio.playHeal();
+    this.ctx?.haptics(12);
+    this.addPop(`+${heal} HP`, 182, 108, true);
+    this.battleLog = `TONIC HEALED +${heal} HP!`;
+    this.ctx?.requestSave();
   }
 
-  private executeSpecialSwapCombo(r1: number, c1: number, r2: number, c2: number): void {
+  private useRunicShatter(): void {
+    if (this.save.shards < 2) {
+      this.ctx?.audio.playInvalid();
+      this.battleLog = 'NEED 2 SHARDS TO PURGE';
+      return;
+    }
+    let clearedHazards = 0;
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        if (this.grid[r][c].hazard !== 'none') {
+          this.grid[r][c].hazard = 'none';
+          this.grid[r][c].curseTurns = 0;
+          clearedHazards++;
+        }
+      }
+    }
+    if (clearedHazards === 0) {
+      this.ctx?.audio.playInvalid();
+      this.battleLog = 'NO HAZARDS ON BOARD!';
+      return;
+    }
+    this.save.shards -= 2;
+    this.triggerJuice(0.04, 0.14);
+    this.ctx?.audio.playRelicSparkle();
+    this.ctx?.haptics([14, 18, 12]);
+    this.addPop(`PURGED ${clearedHazards}!`, 66, 70, true);
+    this.battleLog = `PURGED ${clearedHazards} HAZARDS!`;
+    this.ctx?.requestSave();
+  }
+
+  private executeSpecialSwap(r1: number, c1: number, r2: number, c2: number): void {
     const a = this.grid[r1][c1];
     const b = this.grid[r2][c2];
-    const coords: Array<{ r: number; c: number }> = [
+    const seedCoords: Array<{ r: number; c: number }> = [
       { r: r1, c: c1 },
       { r: r2, c: c2 },
     ];
-    const beamRows: number[] = [];
-    const beamCols: number[] = [];
-    const bombCenters: Array<{ r: number; c: number }> = [];
-    let label = 'SPECIAL COMBO!';
+    const extraBeamRows: number[] = [];
+    const extraBeamCols: number[] = [];
+    const extraBombs: Array<{ r: number; c: number }> = [];
+    let label = 'SPECIAL BLAST!';
 
-    const isLine = (s: string) => s === 'line-h' || s === 'line-v';
+    const isLine = (s: TileCell['special']) => s === 'line-h' || s === 'line-v';
 
     if (a.special === 'prism' && b.special === 'prism') {
-      // Prism + Prism -> Full Board Obliteration!
-      label = 'VOID NOVA! BOARD CLEAR!';
+      label = 'VOID SUPERNOVA!';
       for (let r = 0; r < GRID_SIZE; r++) {
-        for (let c = 0; c < GRID_SIZE; c++) coords.push({ r, c });
+        for (let c = 0; c < GRID_SIZE; c++) seedCoords.push({ r, c });
       }
-      bombCenters.push({ r: 2, c: 2 }, { r: 3, c: 3 });
     } else if (a.special === 'prism' || b.special === 'prism') {
       const other = a.special === 'prism' ? b : a;
       const targetKind = other.kind;
-      label = other.special === 'none' ? 'VOID PRISM PURGE!' : 'PRISM OVERDRIVE!';
+      const upgradeSpecial = other.special !== 'none' ? other.special : null;
+      label = upgradeSpecial ? 'PRISM OVERDRIVE!' : 'VOID PRISM CLEAR!';
       for (let r = 0; r < GRID_SIZE; r++) {
         for (let c = 0; c < GRID_SIZE; c++) {
           if (this.grid[r][c].kind === targetKind) {
-            if (other.special === 'bomb') {
-              this.grid[r][c].special = 'bomb';
-            } else if (isLine(other.special)) {
-              this.grid[r][c].special = (r + c) % 2 === 0 ? 'line-h' : 'line-v';
+            if (upgradeSpecial && this.grid[r][c].special === 'none') {
+              this.grid[r][c].special = upgradeSpecial;
             }
-            coords.push({ r, c });
+            seedCoords.push({ r, c });
           }
         }
       }
     } else if ((isLine(a.special) && b.special === 'bomb') || (a.special === 'bomb' && isLine(b.special))) {
-      // Line + Bomb -> 3-Row & 3-Column Mega Cross!
-      label = '3X3 CROSS DETONATION!';
+      label = '3-ROW CROSS BLAST!';
       for (let dr = -1; dr <= 1; dr++) {
         const rr = r2 + dr;
         if (rr >= 0 && rr < GRID_SIZE) {
-          beamRows.push(rr);
-          for (let col = 0; col < GRID_SIZE; col++) coords.push({ r: rr, c: col });
+          extraBeamRows.push(rr);
+          for (let cc = 0; cc < GRID_SIZE; cc++) seedCoords.push({ r: rr, c: cc });
         }
       }
       for (let dc = -1; dc <= 1; dc++) {
         const cc = c2 + dc;
         if (cc >= 0 && cc < GRID_SIZE) {
-          beamCols.push(cc);
-          for (let row = 0; row < GRID_SIZE; row++) coords.push({ r: row, c: cc });
+          extraBeamCols.push(cc);
+          for (let rr = 0; rr < GRID_SIZE; rr++) seedCoords.push({ r: rr, c: cc });
         }
       }
-      bombCenters.push({ r: r2, c: c2 });
+      extraBombs.push({ r: r2, c: c2 });
     } else if (a.special === 'bomb' && b.special === 'bomb') {
-      // Bomb + Bomb -> 5x5 Cataclysm!
-      label = '5X5 RELIC CATACLYSM!';
+      label = 'MEGA RELIC BOMB!';
+      extraBombs.push({ r: r2, c: c2 });
       for (let dr = -2; dr <= 2; dr++) {
         for (let dc = -2; dc <= 2; dc++) {
           const rr = r2 + dr;
           const cc = c2 + dc;
           if (rr >= 0 && rr < GRID_SIZE && cc >= 0 && cc < GRID_SIZE) {
-            coords.push({ r: rr, c: cc });
+            seedCoords.push({ r: rr, c: cc });
           }
         }
       }
-      bombCenters.push({ r: r2, c: c2 });
     } else if (isLine(a.special) && isLine(b.special)) {
-      // Line + Line -> Full Row + Column Cross!
-      label = 'RUNE CROSS CLEAVE!';
-      beamRows.push(r2);
-      beamCols.push(c2);
-      for (let col = 0; col < GRID_SIZE; col++) coords.push({ r: r2, c: col });
-      for (let row = 0; row < GRID_SIZE; row++) coords.push({ r: row, c: c2 });
+      label = 'CROSS CLEAVER!';
+      extraBeamRows.push(r2);
+      extraBeamCols.push(c2);
+      for (let cc = 0; cc < GRID_SIZE; cc++) seedCoords.push({ r: r2, c: cc });
+      for (let rr = 0; rr < GRID_SIZE; rr++) seedCoords.push({ r: rr, c: c2 });
     }
 
-    // Clear special flags on the two combined seeds so expand doesn't redundantly re-roll prism
-    a.special = 'none';
-    b.special = 'none';
-
-    const expanded = expandMatchEffects(this.grid, coords);
+    const expanded = expandMatchEffects(this.grid, seedCoords);
     this.flashFx = {
-      beamRows: [...beamRows, ...expanded.beamRows],
-      beamCols: [...beamCols, ...expanded.beamCols],
-      bombCenters: [...bombCenters, ...expanded.bombCenters],
-      ttl: 0.28,
+      beamRows: [...new Set([...extraBeamRows, ...expanded.beamRows])],
+      beamCols: [...new Set([...extraBeamCols, ...expanded.beamCols])],
+      bombCenters: [...extraBombs, ...expanded.bombCenters],
+      ttl: 0.24,
     };
     this.pendingSpawns = [];
-    this.triggerJuice(0.04, 0.22);
-    this.ctx?.audio.playRelicSparkle();
-    this.ctx?.haptics([16, 20, 16]);
-    this.applyClearedTiles(expanded.cleared, true, label, expanded.stoneCracked, expanded.cursesCleansed);
+    this.triggerJuice(0.045, 0.22);
+    this.ctx?.haptics([16, 20, 14]);
+    this.addPop(label, 66, 56, true);
+    this.applyClearedTiles(
+      expanded.cleared,
+      false,
+      label,
+      expanded.stoneCracked,
+      expanded.cursesCleansed,
+      expanded.blightsPurged,
+    );
+  }
+
+  private resolveAnalysis(analysis: ReturnType<typeof analyzeMatches>): void {
+    const expanded = expandMatchEffects(this.grid, analysis.cells);
+
+    if (
+      expanded.beamRows.length > 0 ||
+      expanded.beamCols.length > 0 ||
+      expanded.bombCenters.length > 0
+    ) {
+      this.flashFx = {
+        beamRows: expanded.beamRows,
+        beamCols: expanded.beamCols,
+        bombCenters: expanded.bombCenters,
+        ttl: 0.22,
+      };
+    }
+
+    const spawnKeys = new Set(analysis.spawns.map((s) => cellKey(s.r, s.c)));
+    this.pendingSpawns = analysis.spawns;
+
+    for (const sp of analysis.spawns) {
+      const px = BOARD_X + sp.c * CELL_SIZE + 10;
+      const py = BOARD_Y + sp.r * CELL_SIZE;
+      const spName =
+        sp.special === 'prism'
+          ? 'VOID PRISM!'
+          : sp.special === 'bomb'
+            ? 'RELIC BOMB!'
+            : 'CLEAVER!';
+      this.addPop(spName, px, py, true);
+      this.ctx?.audio.playRelicSparkle();
+    }
+
+    if (analysis.isBigMatch || expanded.triggeredSpecials > 0 || this.comboCount >= 2) {
+      this.triggerJuice(0.04, 0.16);
+      this.ctx?.haptics(14);
+    }
+
+    this.applyClearedTiles(
+      expanded.cleared,
+      false,
+      undefined,
+      expanded.stoneCracked,
+      expanded.cursesCleansed,
+      expanded.blightsPurged,
+      spawnKeys,
+    );
   }
 
   private triggerRelicBurst(): void {
     this.relicCharge = 0;
     this.comboCount = 2;
-    const targets: Array<{ r: number; c: number }> = [];
-    for (
-      let r = Math.max(0, this.cursorR - 1);
-      r <= Math.min(GRID_SIZE - 1, this.cursorR + 1);
-      r++
-    ) {
-      for (
-        let c = Math.max(0, this.cursorC - 1);
-        c <= Math.min(GRID_SIZE - 1, this.cursorC + 1);
-        c++
-      ) {
-        targets.push({ r, c });
+    this.selectedCell = null;
+    this.resetIdleHint();
+
+    const kindCount = [0, 0, 0, 0, 0, 0];
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        kindCount[this.grid[r][c].kind]++;
       }
     }
-    const expanded = expandMatchEffects(this.grid, targets);
-    this.flashFx = {
-      beamRows: expanded.beamRows,
-      beamCols: expanded.beamCols,
-      bombCenters: [{ r: this.cursorR, c: this.cursorC }, ...expanded.bombCenters],
-      ttl: 0.28,
-    };
+    let bestKind: TileKind = 0;
+    for (let k = 1; k < 6; k++) {
+      if (kindCount[k] > kindCount[bestKind]) bestKind = k as TileKind;
+    }
+
+    const seed: Array<{ r: number; c: number }> = [];
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        if (this.grid[r][c].kind === bestKind || this.grid[r][c].hazard !== 'none') {
+          seed.push({ r, c });
+        }
+      }
+    }
+
+    const expanded = expandMatchEffects(this.grid, seed);
     this.pendingSpawns = [];
-    this.triggerJuice(0.04, 0.22);
-    this.ctx?.audio.playRelicSparkle();
-    this.ctx?.haptics([18, 22, 18]);
-    this.addPop('BURST!', 66, 62, true);
+    this.triggerJuice(0.045, 0.24);
+    this.ctx?.audio.playLevelUp();
+    this.ctx?.haptics([20, 24, 14]);
+    this.addPop('RELIC BURST!', 66, 62, true);
     this.applyClearedTiles(
       expanded.cleared,
       true,
-      'ANVIL BURST! 3X3 BLAST!',
+      'RELIC BURST UNLEASHED!',
       expanded.stoneCracked,
       expanded.cursesCleansed,
-    );
-  }
-
-  private resolveMatchAnalysis(analysis: ReturnType<typeof analyzeMatches>): void {
-    const expanded = expandMatchEffects(this.grid, analysis.cells);
-    const spawnKeys = new Set(analysis.spawns.map((s) => cellKey(s.r, s.c)));
-    this.pendingSpawns = analysis.spawns;
-
-    if (expanded.beamRows.length || expanded.beamCols.length || expanded.bombCenters.length) {
-      this.flashFx = {
-        beamRows: expanded.beamRows,
-        beamCols: expanded.beamCols,
-        bombCenters: expanded.bombCenters,
-        ttl: 0.24,
-      };
-    }
-
-    // Trigger 40ms hit-stop & 2px micro screen-shake on 4+ matches or special detonations
-    if (analysis.isBigMatch || expanded.triggeredSpecials > 0 || this.comboCount >= 3) {
-      this.triggerJuice(0.04, 0.16);
-    }
-
-    // Announce newly forged power tiles
-    for (const sp of analysis.spawns) {
-      const spName =
-        sp.special === 'prism'
-          ? 'PRISM!'
-          : sp.special === 'bomb'
-            ? 'BOMB!'
-            : 'CLEAVER!';
-      this.addPop(spName, BOARD_X + sp.c * CELL_SIZE + 10, BOARD_Y + sp.r * CELL_SIZE + 4, true);
-      this.ctx?.audio.playRelicSparkle();
-    }
-
-    const customLog =
-      analysis.spawns.length > 0
-        ? `FORGED ${analysis.spawns[0].special.toUpperCase()}!`
-        : undefined;
-
-    this.applyClearedTiles(
-      expanded.cleared,
-      false,
-      customLog,
-      expanded.stoneCracked,
-      expanded.cursesCleansed,
-      spawnKeys,
+      expanded.blightsPurged,
     );
   }
 
@@ -922,6 +1250,7 @@ export class RelicKeeperCartridge implements Cartridge {
     overrideLog?: string,
     stoneCracked = 0,
     cursesCleansed = 0,
+    blightsPurged = 0,
     spawnKeys?: Set<string>,
   ): void {
     const counts: Record<TileKind, number> = { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
@@ -936,7 +1265,6 @@ export class RelicKeeperCartridge implements Cartridge {
     }
 
     const stats = computePlayerStats(this.save);
-    // Cascade multiplier: x1.0, x1.5, x2.0, x2.5, x3.0...
     const mult = 1 + (this.comboCount - 1) * 0.5;
     const logs: string[] = [];
 
@@ -947,7 +1275,7 @@ export class RelicKeeperCartridge implements Cartridge {
       this.addPop(`${multLabel}!`, 66, 46, true);
     }
 
-    // 0: Swords -> Physical Damage (with Weakness & Crit scaling)
+    // 0: Swords -> Physical Damage
     if (counts[0] > 0 || isBurst) {
       const hitsWeak = this.enemyWeakness === 0 && counts[0] > 0;
       const isCrit = hitsWeak || counts[0] >= 4 || isBurst;
@@ -969,7 +1297,7 @@ export class RelicKeeperCartridge implements Cartridge {
       this.ctx?.audio.playHit(isCrit || dmg >= 14);
     }
 
-    // 1: Shields -> Stack Temporary Armor / Block
+    // 1: Shields -> Armor/Block
     if (counts[1] > 0) {
       const blk = Math.round((counts[1] * 1.4 + stats.def * 0.85) * mult);
       this.playerBlock = Math.min(stats.maxHp, this.playerBlock + blk);
@@ -978,7 +1306,7 @@ export class RelicKeeperCartridge implements Cartridge {
       this.ctx?.audio.playShield();
     }
 
-    // 2: Potions / Chalice -> Restore HP
+    // 2: Potions -> Restore HP
     if (counts[2] > 0) {
       const heal = Math.round((counts[2] * 2.6 + this.save.level) * mult);
       this.save.hp = Math.min(stats.maxHp, this.save.hp + heal);
@@ -987,7 +1315,7 @@ export class RelicKeeperCartridge implements Cartridge {
       this.ctx?.audio.playHeal();
     }
 
-    // 3: Relic Gems -> Shards + BURST Charge (+ bonus damage if enemy weak to Relic)
+    // 3: Relic Gems -> Shards + BURST Charge (+ bonus damage if weak to Relic)
     if (counts[3] > 0) {
       const gainedShards = Math.max(1, Math.floor(counts[3] / 3) + (this.comboCount >= 2 ? 1 : 0));
       this.save.shards += gainedShards;
@@ -1003,7 +1331,7 @@ export class RelicKeeperCartridge implements Cartridge {
       this.ctx?.audio.playRelicSparkle();
     }
 
-    // 4: Tomes -> XP + Arcane Strike (+ weakness bonus)
+    // 4: Tomes -> XP + Arcane Strike
     if (counts[4] > 0) {
       const xpGain = Math.round(counts[4] * 3.2 * mult);
       const weakBonus = this.enemyWeakness === 4 ? 1.45 : 1.0;
@@ -1019,29 +1347,30 @@ export class RelicKeeperCartridge implements Cartridge {
 
     // 5: Coins -> Gold
     if (counts[5] > 0) {
-      const goldGain = Math.round((counts[5] * 3.2 + this.save.floor) * mult);
+      const goldGain = Math.round((counts[5] * 3.2 + this.save.currentRealmIndex + 1) * mult);
       this.save.gold += goldGain;
       this.addPop(`+${goldGain}G`, 66, 92);
       logs.push(`+${goldGain}G`);
     }
 
+    if (blightsPurged > 0) {
+      this.save.shards += blightsPurged;
+      this.addPop('BLIGHT PURGED!', 66, 100, true);
+    }
     if (cursesCleansed > 0) {
       this.save.shards += cursesCleansed;
-      this.addPop('CLEANSED!', 66, 108, true);
+      this.addPop('CLEANSED!', 66, 110, true);
     }
     if (stoneCracked > 0) {
-      this.addPop('CRACKED!', 66, 118);
+      this.addPop('CRACKED!', 66, 120);
     }
 
     if (!isBurst) {
       this.relicCharge = Math.min(100, this.relicCharge + cleared.length * 4);
     }
 
-    // Rising cascade chime pitch!
     this.ctx?.audio.playCombo(this.comboCount);
-    if (this.comboCount >= 2) {
-      this.ctx?.haptics(12);
-    }
+    if (this.comboCount >= 2) this.ctx?.haptics(12);
 
     this.battleLog =
       overrideLog ??
@@ -1061,201 +1390,307 @@ export class RelicKeeperCartridge implements Cartridge {
       this.save.level++;
       const stats = computePlayerStats(this.save);
       this.save.hp = stats.maxHp;
+      this.showBanner(`LEVEL UP! LV ${this.save.level}`, 'FULL HP + STATS UP!', 1.5);
       this.ctx?.audio.playLevelUp();
-      this.ctx?.haptics([20, 30, 20]);
-      this.addPop(`LV ${this.save.level}!`, 182, 86, true);
-      this.battleLog = `LEVEL UP! NOW LV ${this.save.level}!`;
+      this.ctx?.haptics([14, 24, 14]);
       needed = xpForNextLevel(this.save.level);
-      this.ctx?.requestSave();
     }
   }
 
-  private spawnBoardHazards(kind: 'stone' | 'curse', count: number): number {
+  private applyBoardHazard(type: 'stone' | 'curse' | 'blight', count: number): number {
     const candidates: Array<{ r: number; c: number }> = [];
     for (let r = 0; r < GRID_SIZE; r++) {
       for (let c = 0; c < GRID_SIZE; c++) {
-        const cell = this.grid[r][c];
-        if (cell.hazard === 'none' && cell.special === 'none') {
+        if (this.grid[r][c].hazard === 'none' && this.grid[r][c].special === 'none') {
           candidates.push({ r, c });
         }
       }
     }
-
     let placed = 0;
     for (let i = 0; i < count && candidates.length > 0; i++) {
-      const pick = Math.floor(Math.random() * candidates.length);
-      const { r, c } = candidates.splice(pick, 1)[0];
-      this.grid[r][c].hazard = kind;
-      this.grid[r][c].curseTurns = kind === 'curse' ? 3 : 0;
+      const idx = Math.floor(Math.random() * candidates.length);
+      const pick = candidates.splice(idx, 1)[0];
+      this.grid[pick.r][pick.c].hazard = type;
+      this.grid[pick.r][pick.c].curseTurns = type === 'curse' ? 3 : type === 'blight' ? 2 : 0;
       placed++;
     }
     return placed;
   }
 
-  private tickCursedTiles(): void {
-    let totalCurseDmg = 0;
+  private tickBoardHazards(): void {
+    let curseHits = 0;
+    let blightTicked = false;
+
     for (let r = 0; r < GRID_SIZE; r++) {
       for (let c = 0; c < GRID_SIZE; c++) {
         const cell = this.grid[r][c];
         if (cell.hazard === 'curse') {
           cell.curseTurns--;
           if (cell.curseTurns <= 0) {
-            totalCurseDmg += 3 + Math.floor(this.save.floor * 0.7);
+            curseHits++;
             cell.curseTurns = 3;
+          }
+        } else if (cell.hazard === 'blight') {
+          cell.curseTurns--;
+          if (cell.curseTurns <= 0) {
+            blightTicked = true;
+            cell.curseTurns = 2;
           }
         }
       }
     }
-    if (totalCurseDmg > 0) {
-      this.applyDamageToPlayer(totalCurseDmg, 'CURSE');
+
+    if (blightTicked) {
+      const spread = spreadBlightTiles(this.grid, 5);
+      if (spread > 0) {
+        this.addPop('BLIGHT SPREAD!', 66, 78, true);
+        this.battleLog = 'BLIGHT CORRUPTION SPREAD!';
+      }
+    }
+
+    if (curseHits > 0) {
+      const chip = curseHits * (2 + Math.floor((this.save.currentRealmIndex + 1) / 2));
+      this.save.hp = Math.max(1, this.save.hp - chip);
+      this.playerShakeTimer = 0.18;
+      this.addPop(`CURSE -${chip}`, 182, 118, true);
+      this.battleLog = `CURSE DEALT -${chip} HP!`;
+      this.ctx?.audio.playInvalid();
     }
   }
 
-  private applyDamageToPlayer(rawAmount: number, label: string): void {
-    const stats = computePlayerStats(this.save);
-    let incoming = Math.max(1, rawAmount);
-    if (this.playerBlock > 0) {
-      const absorbed = Math.min(this.playerBlock, incoming);
-      this.playerBlock -= absorbed;
-      incoming -= absorbed;
-    }
-
-    if (incoming > 0) {
-      this.save.hp = Math.max(0, this.save.hp - incoming);
-      this.playerShakeTimer = 0.28;
-      this.triggerJuice(0.04, 0.18);
-      this.addPop(`-${incoming}`, 182, 114, true);
-      this.battleLog = `${label} HIT -${incoming}!`;
-      this.ctx?.audio.playHit(true);
-      this.ctx?.haptics(22);
+  private checkDeadlockOrReturnIdle(): void {
+    this.pendingSwap = null;
+    if (findValidMovePair(this.grid) === null) {
+      this.boardState = 'shuffling';
+      this.stateTimer = 0.72;
+      this.shuffleBannerTimer = 0.82;
+      this.battleLog = 'NO MOVES // SHUFFLING';
+      this.ctx?.audio.playCartEject();
+      this.ctx?.haptics([10, 18, 10]);
     } else {
-      this.addPop('BLOCKED!', 182, 110);
-      this.battleLog = `BLOCKED ${label}!`;
-      this.ctx?.audio.playShield();
-    }
-
-    if (this.save.hp <= 0) {
-      this.save.floor = Math.max(1, this.save.floor - 1);
-      this.save.hp = stats.maxHp;
-      this.playerBlock = 0;
-      this.grid = generatePlayableGrid();
-      this.spawnEnemyForFloor(this.save.floor);
-      this.battleLog = 'RETREATED & HEALED!';
-      this.ctx?.audio.playGameOver();
-      this.ctx?.requestSave();
+      this.boardState = 'idle';
+      this.resetIdleHint();
     }
   }
 
-  private onTurnResolved(): void {
-    // 1. Check Enemy / Boss Defeat
+  private finishPlayerTurn(): void {
+    const realm = this.getCurrentRealm();
+    const tpl = this.activeEnemyTpl ?? realm.vanguards[0];
+
+    // Check Enemy Defeat!
     if (this.enemyHp <= 0) {
-      const { tpl } = this.getEnemyTemplateForFloor(this.save.floor);
-      const wasBoss = this.enemyIsBoss;
       this.save.defeatedCount++;
       this.save.gold += tpl.goldReward;
       this.save.shards += tpl.shardReward;
       this.grantXp(tpl.xpReward);
-
-      // Guaranteed Rare Collectible Drop for Curator's Room on every 5th-floor Boss!
-      let bossDropName: string | null = null;
-      if (wasBoss) {
-        const lockedRelic = CURATOR_COLLECTIBLES.find(
-          (c) => !this.save.restoredRelicIds.includes(c.id),
-        );
-        if (lockedRelic) {
-          this.save.restoredRelicIds.push(lockedRelic.id);
-          bossDropName = lockedRelic.name;
-          this.ctx?.audio.playRelicSparkle();
-        } else {
-          this.save.shards += 15;
-          bossDropName = '+15 BONUS SHARDS';
-        }
-      }
-
-      // Clear remaining hazards cleanly when advancing floor
-      for (let r = 0; r < GRID_SIZE; r++) {
-        for (let c = 0; c < GRID_SIZE; c++) {
-          this.grid[r][c].hazard = 'none';
-          this.grid[r][c].curseTurns = 0;
-        }
-      }
-
-      this.save.floor++;
-      if (this.save.floor > this.save.bestFloor) {
-        this.save.bestFloor = this.save.floor;
-      }
-
-      if (bossDropName) {
-        this.showBanner('RARE RELIC DROP!', bossDropName.slice(0, 16), 1.85);
-        this.battleLog = `BOSS SLAIN! GOT ${bossDropName}`;
-      } else {
-        this.showBanner('FLOOR CLEAR!', `+${tpl.goldReward}G  +${tpl.shardReward} SHD`, 1.1);
-        this.battleLog = `SLAIN! +${tpl.goldReward}G +${tpl.shardReward} SHD`;
-      }
-
       this.ctx?.audio.playVictory();
-      this.ctx?.haptics([15, 25, 15]);
-      this.spawnEnemyForFloor(this.save.floor);
-      this.ctx?.requestSave();
+      this.ctx?.haptics([12, 20, 12]);
+
+      const stats = computePlayerStats(this.save);
+      this.save.hp = Math.min(stats.maxHp, this.save.hp + Math.round(stats.maxHp * 0.25));
+      this.playerBlock = 0;
+      this.pendingSwap = null;
+
+      // Stage 0 -> Stage 1 (Vanguard 2)
+      if (this.save.realmStage === 0) {
+        this.save.realmStage = 1;
+        this.save.floor = realm.index * 3 + 2;
+        this.save.bestFloor = Math.max(this.save.bestFloor, this.save.floor);
+        this.spawnEncounterForCurrentStage();
+        this.showBanner('VANGUARD CLEARED!', `+${tpl.goldReward}G +${tpl.shardReward} SHD`, 1.25);
+        this.ctx?.requestSave();
+        this.checkDeadlockOrReturnIdle();
+        return;
+      }
+
+      // Stage 1 -> Stage 2 (Warden / Blight Boss Confrontation Cutscene -> Boss Fight!)
+      if (this.save.realmStage === 1) {
+        this.save.realmStage = 2;
+        this.save.floor = realm.index * 3 + 3;
+        this.save.bestFloor = Math.max(this.save.bestFloor, this.save.floor);
+        this.ctx?.requestSave();
+
+        const beats = this.save.act === 2 ? realm.act2BossIntro : realm.act1WardenIntro;
+        const subtitle = this.save.act === 2 ? 'BLIGHT BOSS' : 'WARDEN';
+        this.activeCutscene = createCutscene(
+          realm,
+          this.save.act,
+          subtitle,
+          beats,
+          this.ctx?.audio ?? null,
+          () => {
+            this.mode = 'expedition';
+            this.grid = generatePlayableGrid();
+            this.boardState = 'idle';
+            this.selectedCell = null;
+            this.spawnEncounterForCurrentStage();
+            this.seedInitialRealmHazards();
+            // Seamless boss percussion layering!
+            this.ctx?.audio.startBgm(realm.bgmTrack, this.musicIntensityForCurrentCombat());
+          },
+        );
+        this.mode = 'cutscene';
+        return;
+      }
+
+      // Stage 2 Defeated -> REALM WARDEN / BLIGHT BOSS VICTORY!
+      this.handleRealmBossDefeated(realm);
       return;
     }
 
-    // 2. Tick existing Cursed Tiles on the board
-    this.tickCursedTiles();
-    if (this.save.hp <= 0) return;
+    // Multi-Stage Act II Blight Boss Surge at <= 50% HP!
+    if (
+      this.save.act === 2 &&
+      this.enemyIsBoss &&
+      !this.bossPhase2Triggered &&
+      this.enemyHp <= this.enemyMaxHp * 0.5
+    ) {
+      this.bossPhase2Triggered = true;
+      this.enemyAtk += 3;
+      this.triggerJuice(0.05, 0.24);
+      this.applyBoardHazard('blight', 2);
+      this.applyBoardHazard('stone', 1);
+      this.showBanner('PHASE II: BLIGHT SURGE!', 'ATK +3 // BOARD CORRUPTED!', 1.5);
+      this.addPop('PHASE II!', 182, 34, true);
+      this.ctx?.audio.playHit(true);
+      this.ctx?.haptics([18, 22, 18]);
+    }
 
-    // 3. Tick Enemy Attack Turn Countdown
+    // Tick Curse & Blight tiles
+    this.tickBoardHazards();
+
+    // Decrement Enemy Turn Counter
     this.enemyTurnCountdown--;
     if (this.enemyTurnCountdown <= 0) {
       this.enemyTurnCountdown = this.enemyMaxTurns;
       const stats = computePlayerStats(this.save);
-      const mitigated = Math.max(1, this.enemyAtk - Math.floor(stats.def * 0.5));
-      this.applyDamageToPlayer(mitigated, this.enemyName.slice(0, 10));
+      const rawDmg = Math.max(1, this.enemyAtk - Math.floor(stats.def * 0.45));
+      const blocked = Math.min(this.playerBlock, rawDmg);
+      this.playerBlock -= blocked;
+      const finalDmg = rawDmg - blocked;
 
-      // Board Hazard Disruptions on Floor 3+ & Boss Encounters
-      if (this.save.hp > 0 && (this.enemyIsBoss || this.save.floor >= 3)) {
-        if (this.enemyIsBoss) {
-          if (this.enemyAbility === 'petrify') {
-            const n = this.spawnBoardHazards('stone', 2);
-            if (n > 0) this.addPop('PETRIFY!', 66, 60, true);
-          } else if (this.enemyAbility === 'curse') {
-            const n = this.spawnBoardHazards('curse', 2);
-            if (n > 0) this.addPop('HEX SEAL!', 66, 60, true);
-          } else if (this.enemyAbility === 'vault_crush') {
-            this.spawnBoardHazards('stone', 1);
-            this.spawnBoardHazards('curse', 1);
-            this.addPop('VAULT CRUSH!', 66, 60, true);
-          }
-        } else if (this.enemyAbility === 'petrify') {
-          this.spawnBoardHazards('stone', 1);
-        } else if (this.enemyAbility === 'curse') {
-          this.spawnBoardHazards('curse', 1);
-        }
+      this.save.hp = Math.max(0, this.save.hp - finalDmg);
+      this.playerShakeTimer = 0.26;
+      this.triggerJuice(0.04, 0.16);
+      this.ctx?.audio.playHit(finalDmg >= 8);
+      this.ctx?.haptics([14, 18, 12]);
+
+      if (finalDmg > 0) {
+        this.addPop(`-${finalDmg} HP`, 182, 112, true);
+      } else {
+        this.addPop('BLOCKED!', 182, 112);
+      }
+
+      let hazardNote = '';
+      if (this.enemyAbility === 'blight_surge') {
+        const b = this.applyBoardHazard('blight', this.bossPhase2Triggered ? 2 : 1);
+        const s = this.applyBoardHazard('stone', 1);
+        if (b + s > 0) hazardNote = ' +BLIGHT!';
+      } else if (this.enemyAbility === 'vault_crush') {
+        const s = this.applyBoardHazard('stone', 1);
+        const c = this.applyBoardHazard('curse', 1);
+        if (s + c > 0) hazardNote = ' +STONE/CURSE!';
+      } else if (this.enemyAbility === 'petrify') {
+        const s = this.applyBoardHazard('stone', this.enemyIsBoss ? 2 : 1);
+        if (s > 0) hazardNote = ' +STONE!';
+      } else if (this.enemyAbility === 'curse') {
+        const c = this.applyBoardHazard('curse', this.enemyIsBoss ? 2 : 1);
+        if (c > 0) hazardNote = ' +CURSE!';
+      }
+
+      this.battleLog =
+        finalDmg > 0
+          ? `${this.enemyName} HIT -${finalDmg}!${hazardNote}`
+          : `BLOCKED ${blocked} DMG!${hazardNote}`;
+
+      if (this.save.hp <= 0) {
+        this.save.hp = stats.maxHp;
+        this.playerBlock = 0;
+        this.relicCharge = 0;
+        this.save.realmStage = 0;
+        this.ctx?.audio.playGameOver();
+        this.showBanner('DEFEATED!', 'RETREATING TO CAMP...', 1.7);
+        this.ctx?.requestSave();
+        this.openWorldMap('RECOVERED AT CAMP');
+        return;
       }
     }
+
+    this.ctx?.requestSave();
+    this.checkDeadlockOrReturnIdle();
+  }
+
+  private handleRealmBossDefeated(realm: RealmDefinition): void {
+    const stats = computePlayerStats(this.save);
+    this.save.hp = stats.maxHp;
+    this.save.realmStage = 0;
+
+    if (this.save.act === 1) {
+      // ACT I: Claim the Realm's Relic (Ward) & Play Aftermath Cutscene!
+      if (!this.save.claimedRelicIds.includes(realm.relic.id)) {
+        this.save.claimedRelicIds.push(realm.relic.id);
+      }
+      this.ctx?.requestSave();
+
+      const isFinalAct1Realm = realm.index === 7;
+      this.activeCutscene = createCutscene(
+        realm,
+        1,
+        isFinalAct1Realm ? 'THE TRUTH' : 'RELIC CLAIMED',
+        realm.act1Aftermath,
+        this.ctx?.audio ?? null,
+        () => {
+          if (isFinalAct1Realm) {
+            // Brief 2-Bit Credits Roll -> Unlocks Act II: Return the Seals!
+            this.mode = 'credits';
+            this.creditsScrollY = SCREEN_HEIGHT + 12;
+            this.ctx?.audio.startBgm('credits', 'normal');
+          } else {
+            this.save.currentRealmIndex = Math.min(7, realm.index + 1);
+            this.ctx?.requestSave();
+            this.openWorldMap(`CLAIMED ${realm.relic.name}!`);
+          }
+        },
+      );
+      this.mode = 'cutscene';
+      return;
+    }
+
+    // ACT II: Return the Seal to its Shattered Shrine & Heal the Realm!
+    if (!this.save.returnedRelicIds.includes(realm.relic.id)) {
+      this.save.returnedRelicIds.push(realm.relic.id);
+    }
+
+    const isTrueEnding = realm.index === 0;
+    if (isTrueEnding) {
+      this.save.trueEndingReached = true;
+    }
+    this.ctx?.requestSave();
+
+    this.activeCutscene = createCutscene(
+      realm,
+      2,
+      isTrueEnding ? 'TRUE ENDING' : 'SEAL RESTORED',
+      realm.act2Aftermath,
+      this.ctx?.audio ?? null,
+      () => {
+        if (isTrueEnding) {
+          // Open the empty sunlit Curator's Room with the single engraved plaque!
+          this.openCuratorRoom();
+        } else {
+          this.save.currentRealmIndex = Math.max(0, realm.index - 1);
+          this.ctx?.requestSave();
+          this.openWorldMap(`${realm.shortName} HEALED!`);
+        }
+      },
+    );
+    this.mode = 'cutscene';
   }
 
   private updateGear(input: InputState): void {
     const slots: GearSlot[] = ['weapon', 'armor', 'talisman'];
     const currentSlot = slots[this.gearSlotIndex];
     const items = GEAR_CATALOG.filter((g) => g.slot === currentSlot);
-
-    if (input.jogDelta !== 0) {
-      const step = input.jogDelta > 0 ? -1 : 1;
-      const nextIdx = this.gearItemIndex + step;
-      if (nextIdx < 0) {
-        this.gearSlotIndex = (this.gearSlotIndex + 2) % 3;
-        const prevItems = GEAR_CATALOG.filter((g) => g.slot === slots[this.gearSlotIndex]);
-        this.gearItemIndex = prevItems.length - 1;
-      } else if (nextIdx >= items.length) {
-        this.gearSlotIndex = (this.gearSlotIndex + 1) % 3;
-        this.gearItemIndex = 0;
-      } else {
-        this.gearItemIndex = nextIdx;
-      }
-      this.ctx?.audio.playMoveCursor();
-      return;
-    }
 
     if (input.justPressed.left) {
       this.gearSlotIndex = (this.gearSlotIndex + 2) % 3;
@@ -1265,190 +1700,432 @@ export class RelicKeeperCartridge implements Cartridge {
       this.gearSlotIndex = (this.gearSlotIndex + 1) % 3;
       this.gearItemIndex = 0;
       this.ctx?.audio.playMoveCursor();
-    } else if (input.justPressed.up) {
+    } else if (input.justPressed.up || input.jogDelta > 0) {
       this.gearItemIndex = (this.gearItemIndex + items.length - 1) % items.length;
       this.ctx?.audio.playMoveCursor();
-    } else if (input.justPressed.down) {
+    } else if (input.justPressed.down || input.jogDelta < 0) {
       this.gearItemIndex = (this.gearItemIndex + 1) % items.length;
       this.ctx?.audio.playMoveCursor();
     } else if (input.justPressed.a || input.jogPressed) {
-      const target = items[this.gearItemIndex];
-      const owned = this.save.ownedGearIds.includes(target.id);
+      const item = items[this.gearItemIndex];
+      if (!item) return;
+      const owned = this.save.ownedGearIds.includes(item.id);
       if (owned) {
-        this.save.equipped[currentSlot] = target.id;
-        this.gearToast = `EQUIPPED ${target.name}`;
-        this.gearToastTimer = 1.1;
+        this.save.equipped[currentSlot] = item.id;
+        this.gearToast = `EQUIPPED ${item.name}`;
+        this.gearToastTimer = 1.4;
         this.ctx?.audio.playSelect();
         this.ctx?.requestSave();
-      } else if (this.save.gold >= target.goldCost && this.save.shards >= target.shardCost) {
-        this.save.gold -= target.goldCost;
-        this.save.shards -= target.shardCost;
-        this.save.ownedGearIds.push(target.id);
-        this.save.equipped[currentSlot] = target.id;
+      } else if (this.save.gold >= item.goldCost && this.save.shards >= item.shardCost) {
+        this.save.gold -= item.goldCost;
+        this.save.shards -= item.shardCost;
+        this.save.ownedGearIds.push(item.id);
+        this.save.equipped[currentSlot] = item.id;
         const stats = computePlayerStats(this.save);
-        this.save.hp = Math.min(stats.maxHp, this.save.hp + target.hpBonus);
-        this.gearToast = `FORGED ${target.name}!`;
-        this.gearToastTimer = 1.4;
+        this.save.hp = Math.min(stats.maxHp, this.save.hp + item.hpBonus);
+        this.gearToast = `FORGED ${item.name}!`;
+        this.gearToastTimer = 1.6;
         this.ctx?.audio.playLevelUp();
-        this.ctx?.haptics([15, 20, 15]);
+        this.ctx?.haptics([12, 20, 12]);
         this.ctx?.requestSave();
       } else {
         this.gearToast = 'NEED MORE GOLD / SHARDS';
-        this.gearToastTimer = 1.0;
+        this.gearToastTimer = 1.4;
         this.ctx?.audio.playInvalid();
       }
-    } else if (input.justPressed.b || input.justPressed.select) {
+    } else if (input.justPressed.b || input.justPressed.select || input.justPressed.start) {
       this.ctx?.audio.playCancel();
-      this.switchMode('expedition');
-    } else if (input.justPressed.start) {
-      this.ctx?.audio.playCancel();
-      this.switchMode('title');
+      this.openWorldMap();
     }
   }
 
   private updateRoom(input: InputState): void {
-    const count = CURATOR_COLLECTIBLES.length;
-    if (input.justPressed.right || input.justPressed.down || input.jogDelta < 0) {
-      this.roomIndex = (this.roomIndex + 1) % count;
-      this.ctx?.audio.playMoveCursor();
-    } else if (input.justPressed.left || input.justPressed.up || input.jogDelta > 0) {
-      this.roomIndex = (this.roomIndex + count - 1) % count;
-      this.ctx?.audio.playMoveCursor();
-    } else if (input.justPressed.a || input.jogPressed) {
-      const target = CURATOR_COLLECTIBLES[this.roomIndex];
-      const owned = this.save.restoredRelicIds.includes(target.id);
-      if (owned) {
-        this.roomToast = `${target.name}: ${target.bonusLabel}`;
-        this.roomToastTimer = 1.2;
-        this.ctx?.audio.playSelect();
-      } else if (this.save.shards >= target.shardCost) {
-        this.save.shards -= target.shardCost;
-        this.save.restoredRelicIds.push(target.id);
-        const stats = computePlayerStats(this.save);
-        this.save.hp = Math.min(stats.maxHp, this.save.hp + target.hpBonus);
-        this.roomToast = `RESTORED ${target.name}!`;
-        this.roomToastTimer = 1.5;
-        this.ctx?.audio.playRelicSparkle();
-        this.ctx?.haptics([16, 22, 16]);
-        this.ctx?.requestSave();
-      } else {
-        this.roomToast = `NEED ${target.shardCost} RELIC SHARDS`;
-        this.roomToastTimer = 1.1;
-        this.ctx?.audio.playInvalid();
+    const count = REALM_RELICS.length;
+    if (!this.save.trueEndingReached) {
+      if (input.justPressed.left || input.justPressed.up || input.jogDelta > 0) {
+        this.roomIndex = (this.roomIndex + count - 1) % count;
+        this.ctx?.audio.playMoveCursor();
+      } else if (input.justPressed.right || input.justPressed.down || input.jogDelta < 0) {
+        this.roomIndex = (this.roomIndex + 1) % count;
+        this.ctx?.audio.playMoveCursor();
       }
-    } else if (input.justPressed.b || input.justPressed.start) {
+    }
+
+    if (input.justPressed.b || input.justPressed.start) {
       this.ctx?.audio.playCancel();
-      this.switchMode('title');
-    } else if (input.tap) {
-      for (let i = 0; i < CURATOR_COLLECTIBLES.length; i++) {
-        const item = CURATOR_COLLECTIBLES[i];
-        if (
-          input.tap.x >= item.x - 6 &&
-          input.tap.x <= item.x + 18 &&
-          input.tap.y >= item.y - 6 &&
-          input.tap.y <= item.y + 18
-        ) {
-          this.roomIndex = i;
-          this.ctx?.audio.playMoveCursor();
-          break;
-        }
-      }
+      this.mode = 'title';
+      this.ctx?.audio.startBgm('title', 'normal');
     }
   }
 
-  // --- Strict 2-Bit Rendering ---
+  // ============================================================================
+  // 2-BIT DISPLAY RENDERER (240x160 STRICT 4-SHADE PALETTE)
+  // ============================================================================
 
   public render(ctx: CanvasRenderingContext2D, palette: Palette2Bit): void {
     if (this.mode === 'title') {
       this.renderTitle(ctx, palette);
+    } else if (this.mode === 'map') {
+      this.renderWorldMap(ctx, palette);
+    } else if (this.mode === 'cutscene' && this.activeCutscene) {
+      renderCutscene(ctx, palette, this.activeCutscene);
+    } else if (this.mode === 'credits') {
+      this.renderCredits(ctx, palette);
     } else if (this.mode === 'expedition') {
       this.renderExpedition(ctx, palette);
     } else if (this.mode === 'gear') {
       this.renderGear(ctx, palette);
-    } else {
+    } else if (this.mode === 'room') {
       renderCuratorRoom(ctx, palette, this.save, this.roomIndex, this.elapsed, this.roomToast);
     }
   }
 
   private renderTitle(ctx: CanvasRenderingContext2D, palette: Palette2Bit): void {
+    const decay = getWorldDecayLevel(this.save);
     clearScreen(ctx, palette, 0);
-    drawDitherRect(ctx, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, palette, 0, 1);
+    drawDitherRect(
+      ctx,
+      0,
+      0,
+      SCREEN_WIDTH,
+      SCREEN_HEIGHT,
+      palette,
+      decay >= 6 ? 1 : 0,
+      decay >= 6 ? 2 : 1,
+    );
 
-    drawBox(ctx, 10, 8, SCREEN_WIDTH - 20, SCREEN_HEIGHT - 16, palette, 0, 3, 2);
-    drawRect(ctx, 12, 10, SCREEN_WIDTH - 24, 12, palette, 3);
-    drawMiniText(ctx, 'ANVIL & ALTAR // CART AA-001', SCREEN_WIDTH / 2, 13, palette, 0, 'center');
-
-    const bob = Math.round(Math.sin(this.elapsed * 3.5) * 2);
-    drawSprite(ctx, TILE_SPRITES[0], 24, 34 + bob, palette, 2);
-    drawSprite(ctx, TILE_SPRITES[3], SCREEN_WIDTH - 48, 34 - bob, palette, 2);
-
-    drawText(ctx, 'RELIC', SCREEN_WIDTH / 2 + 1, 31, palette, 1, 2, 'center');
-    drawText(ctx, 'RELIC', SCREEN_WIDTH / 2, 30, palette, 3, 2, 'center');
-    drawText(ctx, 'KEEPER', SCREEN_WIDTH / 2 + 1, 49, palette, 1, 2, 'center');
-    drawText(ctx, 'KEEPER', SCREEN_WIDTH / 2, 48, palette, 3, 2, 'center');
-
+    drawBox(ctx, 8, 8, SCREEN_WIDTH - 16, SCREEN_HEIGHT - 16, palette, 0, 3, 2);
+    drawRect(ctx, 10, 10, SCREEN_WIDTH - 20, 13, palette, 3);
     drawMiniText(
       ctx,
-      `LV:${this.save.level}  FL:${this.save.floor}  RELICS:${this.save.restoredRelicIds.length}/12`,
+      this.save.trueEndingReached
+        ? 'AA-001 // TRUE ENDING'
+        : this.save.act2Unlocked
+          ? 'AA-001 // ACT II UNLOCKED'
+          : 'AA-001 // 8-REALM CAMPAIGN',
       SCREEN_WIDTH / 2,
-      70,
+      14,
+      palette,
+      0,
+      'center',
+    );
+
+    // Emblem
+    const bob = Math.round(Math.sin(this.elapsed * 3) * 1.5);
+    drawSprite(ctx, TILE_SPRITES[0], 26, 30 + bob, palette, 2);
+    drawSprite(ctx, TILE_SPRITES[3], 108, 28 - bob, palette, 2);
+    drawSprite(ctx, TILE_SPRITES[1], 190, 30 + bob, palette, 2);
+
+    drawText(ctx, 'RELIC KEEPER', SCREEN_WIDTH / 2, 54, palette, 3, 2, 'center');
+    drawMiniText(
+      ctx,
+      `LV.${this.save.level}  WARDS:${this.save.claimedRelicIds.length}/8  WORLD:${WORLD_STATUS_LABELS[decay]}`,
+      SCREEN_WIDTH / 2,
+      72,
       palette,
       2,
       'center',
     );
 
-    const options = ['EXPEDITION', "CURATOR'S ROOM", 'FORGE & GEAR'];
-    options.forEach((label, idx) => {
-      const y = 86 + idx * 17;
-      const selected = idx === this.titleIndex;
-      if (selected) {
-        drawBox(ctx, 44, y - 2, 152, 14, palette, 3, 3);
-        drawText(ctx, `> ${label} <`, SCREEN_WIDTH / 2, y + 1, palette, 0, 1, 'center');
+    const items = this.getTitleMenuItems();
+    const startY = items.length >= 4 ? 83 : 90;
+    const stepY = items.length >= 4 ? 14 : 16;
+
+    items.forEach((item, idx) => {
+      const y = startY + idx * stepY;
+      const sel = idx === this.titleIndex;
+      if (sel) {
+        drawRect(ctx, 30, y - 2, SCREEN_WIDTH - 60, 12, palette, 3);
+        drawMiniText(ctx, `> ${item.label} <`, SCREEN_WIDTH / 2, y + 1, palette, 0, 'center');
       } else {
-        drawText(ctx, label, SCREEN_WIDTH / 2, y + 1, palette, 3, 1, 'center');
+        drawMiniText(ctx, item.label, SCREEN_WIDTH / 2, y + 1, palette, 3, 'center');
       }
     });
 
-    drawMiniText(ctx, 'D-PAD/JOG:MOVE  A/START:GO', SCREEN_WIDTH / 2, 141, palette, 2, 'center');
+    drawMiniText(
+      ctx,
+      'D-PAD/JOG:MOVE  A:ENTER  SYS:AUDIO',
+      SCREEN_WIDTH / 2,
+      SCREEN_HEIGHT - 16,
+      palette,
+      2,
+      'center',
+    );
   }
 
-  private renderExpedition(ctx: CanvasRenderingContext2D, palette: Palette2Bit): void {
+  private renderWorldMap(ctx: CanvasRenderingContext2D, palette: Palette2Bit): void {
+    const decay = getWorldDecayLevel(this.save);
     clearScreen(ctx, palette, 0);
 
-    // 2px Micro Screen-Shake on Big Matches, Crits, Bursts & Enemy Hits
-    const shakeActive = this.screenShakeTimer > 0;
-    const shakeX = shakeActive ? (Math.floor(this.elapsed * 55) % 2 === 0 ? -2 : 2) : 0;
-    const shakeY = shakeActive ? (Math.floor(this.elapsed * 40) % 2 === 0 ? -1 : 1) : 0;
-
-    ctx.save();
-    ctx.translate(shakeX, shakeY);
-
-    // --- Top Status Ribbon (y=0..14) ---
+    // --- Top Map Status HUD (y=0..14) ---
     drawRect(ctx, 0, 0, SCREEN_WIDTH, 14, palette, 3);
     drawMiniText(
       ctx,
-      `${this.enemyIsBoss ? 'B' : 'F'}:${String(this.save.floor).padStart(2, '0')}`,
+      this.save.act === 2 ? 'ACT II: RETURN SEALS' : 'ACT I: 8 REALMS',
       5,
       4,
       palette,
       0,
     );
-    drawMiniText(ctx, `LV:${this.save.level}`, 30, 4, palette, 1);
-    drawMiniText(ctx, `G:${this.save.gold}`, 58, 4, palette, 0);
-    drawMiniText(ctx, `S:${this.save.shards}`, 94, 4, palette, 1);
-    drawMiniText(ctx, 'SEL:GEAR  JOG:TACTIC', SCREEN_WIDTH - 4, 4, palette, 0, 'right');
-
-    // --- Left: 6x6 2-Bit Match-3 Dungeon Board (x=6..126, y=18..138) ---
-    drawBox(
+    drawMiniText(
       ctx,
-      BOARD_X - 2,
-      BOARD_Y - 2,
-      GRID_SIZE * CELL_SIZE + 4,
-      GRID_SIZE * CELL_SIZE + 4,
+      this.save.trueEndingReached
+        ? 'WORLD: RESTORED'
+        : `WORLD: ${WORLD_STATUS_LABELS[decay]}`,
+      SCREEN_WIDTH - 5,
+      4,
+      palette,
+      0,
+      'right',
+    );
+
+    // --- Map Canvas Area (y=14..122) with Progressive World Decay! ---
+    const mx = 4;
+    const my = 16;
+    const mw = SCREEN_WIDTH - 8;
+    const mh = 104;
+    drawBox(ctx, mx, my, mw, mh, palette, decay >= 6 ? 2 : 0, 3);
+
+    // Background sky & ocean dither darkens progressively with world decay (0 -> 8)
+    if (decay <= 1) {
+      drawDitherRect(ctx, mx + 2, my + 2, mw - 4, mh - 4, palette, 0, 1);
+    } else if (decay <= 4) {
+      drawDitherRect(ctx, mx + 2, my + 2, mw - 4, mh - 4, palette, 1, 2);
+    } else {
+      drawDitherRect(ctx, mx + 2, my + 2, mw - 4, mh - 4, palette, 2, 3);
+    }
+
+    // Continental landmass silhouette
+    drawBox(ctx, 14, 34, 212, 76, palette, decay >= 5 ? 2 : 1, decay >= 6 ? 3 : 2);
+    drawRect(ctx, 18, 42, 198, 60, palette, decay >= 6 ? 2 : 0);
+
+    // Dotted Expedition Trail connecting Realms 1 -> 8
+    for (let i = 0; i < REALMS.length - 1; i++) {
+      const a = REALMS[i];
+      const b = REALMS[i + 1];
+      for (let step = 1; step <= 6; step++) {
+        const px = Math.round(a.mapX + ((b.mapX - a.mapX) * step) / 7);
+        const py = Math.round(a.mapY + ((b.mapY - a.mapY) * step) / 7);
+        drawRect(ctx, px, py, 2, 2, palette, 3);
+      }
+    }
+
+    // Progressive World Decay Visuals on the Map!
+    // Decay >= 4: Falling volcanic/blight ash across the continent
+    if (decay >= 4) {
+      const ashCount = 8 + (decay - 4) * 6;
+      for (let i = 0; i < ashCount; i++) {
+        const ax = mx + 4 + ((i * 29 + Math.floor(this.elapsed * 12)) % (mw - 8));
+        const ay = my + 4 + ((i * 19 + Math.floor(this.elapsed * 18)) % (mh - 8));
+        drawRect(ctx, ax, ay, 2, 2, palette, i % 2 === 0 ? 0 : 3);
+      }
+    }
+    // Decay >= 6: Fractured static cracks splitting across the realm map!
+    if (decay >= 6) {
+      const cracks = decay >= 8 ? 3 : 2;
+      for (let c = 0; c < cracks; c++) {
+        const sx = 46 + c * 62;
+        const sy = 22 + c * 18;
+        for (let k = 0; k < 12; k++) {
+          drawRect(ctx, sx + k * 4, sy + k * 5 + ((k * 3) % 4), 4, 2, palette, 0);
+          drawRect(ctx, sx + k * 4 + 1, sy + k * 5 + 2 + ((k * 3) % 4), 3, 2, palette, 3);
+        }
+      }
+    }
+
+    // Draw All 8 Realm Nodes & Custom 2-Bit Icons
+    const blink = Math.floor(this.elapsed * 5) % 2 === 0;
+    REALMS.forEach((realm, idx) => {
+      const unlocked = this.isRealmUnlocked(idx);
+      const claimed = this.save.claimedRelicIds.includes(realm.relic.id);
+      const returned = this.save.returnedRelicIds.includes(realm.relic.id);
+      const selected = idx === this.mapCursor;
+
+      const nx = realm.mapX - 7;
+      const ny = realm.mapY - 7;
+      const fillShade = returned ? 0 : claimed ? 2 : unlocked ? 0 : 1;
+
+      drawBox(ctx, nx, ny, 14, 14, palette, fillShade, 3);
+      const icon = REALM_ICON_SPRITES[realm.iconKey] ?? REALM_ICON_SPRITES.icon_vale;
+      drawSprite(ctx, icon, nx + 3, ny + 3, palette, 1);
+
+      // Tiny status badge above node
+      if (returned) {
+        drawRect(ctx, nx + 9, ny - 3, 6, 5, palette, 0);
+        drawMiniText(ctx, '+', nx + 11, ny - 3, palette, 3);
+      } else if (claimed && this.save.act === 1) {
+        drawRect(ctx, nx + 9, ny - 3, 6, 5, palette, 3);
+        drawMiniText(ctx, 'X', nx + 11, ny - 3, palette, 0);
+      }
+
+      // Selection Cursor Reticle
+      if (selected) {
+        const cs = blink ? 3 : 0;
+        drawRect(ctx, nx - 3, ny - 3, 5, 2, palette, cs);
+        drawRect(ctx, nx - 3, ny - 3, 2, 5, palette, cs);
+        drawRect(ctx, nx + 12, ny - 3, 5, 2, palette, cs);
+        drawRect(ctx, nx + 15, ny - 3, 2, 5, palette, cs);
+        drawRect(ctx, nx - 3, ny + 15, 5, 2, palette, cs);
+        drawRect(ctx, nx - 3, ny + 12, 2, 5, palette, cs);
+        drawRect(ctx, nx + 12, ny + 15, 5, 2, palette, cs);
+        drawRect(ctx, nx + 15, ny + 12, 2, 5, palette, cs);
+      }
+    });
+
+    // --- Bottom Realm Info Plaque (y=123..158) ---
+    drawBox(ctx, 4, 123, SCREEN_WIDTH - 8, 34, palette, 0, 3);
+    const sel = getRealmByIndex(this.mapCursor);
+    const selUnlocked = this.isRealmUnlocked(this.mapCursor);
+    const selClaimed = this.save.claimedRelicIds.includes(sel.relic.id);
+    const selReturned = this.save.returnedRelicIds.includes(sel.relic.id);
+
+    drawText(ctx, `R${sel.index + 1}: ${sel.name}`, 9, 127, palette, 3, 1);
+    const statusBadge = selReturned
+      ? 'HEALED'
+      : selClaimed
+        ? this.save.act === 2
+          ? 'RETURN SEAL'
+          : 'CLAIMED'
+        : selUnlocked
+          ? 'OPEN'
+          : 'LOCKED';
+    drawMiniText(ctx, statusBadge, SCREEN_WIDTH - 9, 128, palette, selUnlocked ? 3 : 2, 'right');
+
+    if (this.mapToast) {
+      drawRect(ctx, 8, 138, SCREEN_WIDTH - 16, 15, palette, 3);
+      drawMiniText(ctx, this.mapToast, SCREEN_WIDTH / 2, 143, palette, 0, 'center');
+    } else {
+      drawMiniText(
+        ctx,
+        `RELIC: ${sel.relic.name} // ${this.save.act === 2 ? sel.blightBoss.name : sel.warden.name}`,
+        9,
+        138,
+        palette,
+        2,
+      );
+      drawMiniText(
+        ctx,
+        'A:ENTER  SEL:GEAR  STRT:ROOM  B:TITLE',
+        9,
+        148,
+        palette,
+        3,
+      );
+    }
+  }
+
+  private renderCredits(ctx: CanvasRenderingContext2D, palette: Palette2Bit): void {
+    clearScreen(ctx, palette, 3);
+    drawDitherRect(ctx, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, palette, 2, 3);
+    drawBox(ctx, 8, 8, SCREEN_WIDTH - 16, SCREEN_HEIGHT - 16, palette, 3, 0);
+
+    CREDITS_LINES.forEach((line, idx) => {
+      const y = Math.round(this.creditsScrollY + idx * 13);
+      if (y < 14 || y > SCREEN_HEIGHT - 18 || !line) return;
+      const isHighlight =
+        idx === 0 || line.startsWith('ACT II') || line.startsWith('RETURN THE');
+      if (isHighlight) {
+        drawText(ctx, line, SCREEN_WIDTH / 2, y, palette, 0, 1, 'center');
+      } else {
+        drawMiniText(ctx, line, SCREEN_WIDTH / 2, y + 1, palette, 1, 'center');
+      }
+    });
+
+    drawRect(ctx, 10, SCREEN_HEIGHT - 17, SCREEN_WIDTH - 20, 8, palette, 3);
+    drawMiniText(ctx, 'A / START: CONTINUE TO ACT II', SCREEN_WIDTH / 2, SCREEN_HEIGHT - 15, palette, 0, 'center');
+  }
+
+  private drawRealmBoardBorder(
+    ctx: CanvasRenderingContext2D,
+    palette: Palette2Bit,
+    motif: BorderMotif,
+  ): void {
+    const bx = BOARD_X - 2;
+    const by = BOARD_Y - 2;
+    const bw = GRID_SIZE * CELL_SIZE + 4;
+    const bh = GRID_SIZE * CELL_SIZE + 4;
+    drawBox(ctx, bx, by, bw, bh, palette, 2, 3);
+
+    // Unique 2-bit corner & edge motif per Realm!
+    if (motif === 'vale') {
+      // Pastoral corner blossoms
+      drawRect(ctx, bx, by, 4, 4, palette, 0);
+      drawRect(ctx, bx + bw - 4, by, 4, 4, palette, 0);
+      drawRect(ctx, bx, by + bh - 4, 4, 4, palette, 0);
+      drawRect(ctx, bx + bw - 4, by + bh - 4, 4, 4, palette, 0);
+    } else if (motif === 'coast') {
+      // Alternating wave pips along top & bottom frame
+      for (let x = bx + 4; x < bx + bw - 4; x += 8) {
+        drawRect(ctx, x, by, 4, 1, palette, 0);
+        drawRect(ctx, x + 2, by + bh - 1, 4, 1, palette, 0);
+      }
+    } else if (motif === 'steppes') {
+      // Wind chevron notches at midpoints
+      drawRect(ctx, bx + bw / 2 - 8, by, 16, 2, palette, 0);
+      drawRect(ctx, bx + bw / 2 - 8, by + bh - 2, 16, 2, palette, 0);
+    } else if (motif === 'forest') {
+      // Root corner brackets
+      drawRect(ctx, bx, by, 8, 2, palette, 3);
+      drawRect(ctx, bx, by, 2, 8, palette, 3);
+      drawRect(ctx, bx + bw - 8, by + bh - 2, 8, 2, palette, 3);
+      drawRect(ctx, bx + bw - 2, by + bh - 8, 2, 8, palette, 3);
+    } else if (motif === 'cinder') {
+      // Jagged ember dashes
+      for (let y = by + 6; y < by + bh - 6; y += 12) {
+        drawRect(ctx, bx, y, 2, 4, palette, 0);
+        drawRect(ctx, bx + bw - 2, y + 4, 2, 4, palette, 0);
+      }
+    } else if (motif === 'frost') {
+      // Crystalline icy diamond corners
+      drawRect(ctx, bx + 1, by + 1, 3, 3, palette, 0);
+      drawRect(ctx, bx + bw - 4, by + 1, 3, 3, palette, 0);
+      drawRect(ctx, bx + 1, by + bh - 4, 3, 3, palette, 0);
+      drawRect(ctx, bx + bw - 4, by + bh - 4, 3, 3, palette, 0);
+    } else if (motif === 'wastes' || motif === 'hollow') {
+      // Corrupted static border ticks (flicker subtly in Hollow Threshold)
+      const shift = motif === 'hollow' ? Math.floor(this.elapsed * 8) % 6 : 0;
+      for (let i = 0; i < 8; i++) {
+        drawRect(ctx, bx + ((i * 17 + shift * 5) % (bw - 6)), by, 5, 1, palette, 0);
+        drawRect(ctx, bx + ((i * 19 + shift * 3) % (bw - 6)), by + bh - 1, 5, 1, palette, 0);
+      }
+    }
+  }
+
+  private renderExpedition(ctx: CanvasRenderingContext2D, palette: Palette2Bit): void {
+    const realm = this.getCurrentRealm();
+    clearScreen(ctx, palette, 0);
+
+    const shakeX =
+      this.screenShakeTimer > 0 ? (Math.floor(this.elapsed * 55) % 2 === 0 ? -2 : 2) : 0;
+    const shakeY =
+      this.screenShakeTimer > 0 ? (Math.floor(this.elapsed * 47) % 2 === 0 ? -1 : 1) : 0;
+
+    ctx.save();
+    ctx.translate(shakeX, shakeY);
+
+    // --- Top HUD Strip (y=0..14) ---
+    drawRect(ctx, 0, 0, SCREEN_WIDTH, 14, palette, 3);
+    const stageTag = this.save.realmStage >= 2 ? 'BOSS' : `${this.save.realmStage + 1}/3`;
+    drawMiniText(
+      ctx,
+      `R${realm.index + 1}:${realm.shortName} ${stageTag} LV:${this.save.level} G:${this.save.gold}`,
+      4,
+      4,
+      palette,
+      0,
+    );
+    drawMiniText(
+      ctx,
+      this.save.act === 2 ? 'ACT II // JOG:TAC' : 'SEL:GEAR JOG:TAC',
+      SCREEN_WIDTH - 4,
+      4,
       palette,
       1,
-      3,
+      'right',
     );
+
+    // --- Left 6x6 Match-3 Board with Realm-Specific Border Motif ---
+    this.drawRealmBoardBorder(ctx, palette, realm.borderMotif);
 
     for (let r = 0; r < GRID_SIZE; r++) {
       for (let c = 0; c < GRID_SIZE; c++) {
@@ -1458,7 +2135,6 @@ export class RelicKeeperCartridge implements Cartridge {
       }
     }
 
-    // Draw Tiles, Special Power Tiles, Board Hazards & Idle Hints
     const flashBlink = Math.floor(this.elapsed * 22) % 2 === 0;
     const pulseSlow = Math.floor(this.elapsed * 4.5) % 2 === 0;
 
@@ -1483,7 +2159,6 @@ export class RelicKeeperCartridge implements Cartridge {
           ((this.hintPair.r1 === r && this.hintPair.c1 === c) ||
             (this.hintPair.r2 === r && this.hintPair.c2 === c));
 
-        // Idle Hint: softly pulsing/inverted 2-bit border around matchable pair
         if (isHint && pulseSlow) {
           drawBox(ctx, px + 1, py + 1, CELL_SIZE - 2, CELL_SIZE - 2, palette, 3, 0);
         } else if (isSel) {
@@ -1492,28 +2167,10 @@ export class RelicKeeperCartridge implements Cartridge {
 
         // Special Power Tile Backing & Sprites
         if (cell.special === 'prism') {
-          drawBox(
-            ctx,
-            px + 1,
-            py + 1,
-            CELL_SIZE - 2,
-            CELL_SIZE - 2,
-            palette,
-            pulseSlow ? 3 : 2,
-            0,
-          );
+          drawBox(ctx, px + 1, py + 1, CELL_SIZE - 2, CELL_SIZE - 2, palette, pulseSlow ? 3 : 2, 0);
           drawSprite(ctx, SPECIAL_SPRITES.prism, px + 4, py + 4, palette, 1);
         } else if (cell.special === 'bomb') {
-          drawBox(
-            ctx,
-            px + 1,
-            py + 1,
-            CELL_SIZE - 2,
-            CELL_SIZE - 2,
-            palette,
-            pulseSlow ? 2 : 1,
-            3,
-          );
+          drawBox(ctx, px + 1, py + 1, CELL_SIZE - 2, CELL_SIZE - 2, palette, pulseSlow ? 2 : 1, 3);
           drawSprite(ctx, SPECIAL_SPRITES.bomb, px + 4, py + 4, palette, 1);
         } else {
           if (cell.special === 'line-h' || cell.special === 'line-v') {
@@ -1521,7 +2178,6 @@ export class RelicKeeperCartridge implements Cartridge {
           }
           drawSprite(ctx, TILE_SPRITES[cell.kind], px + 4, py + 4, palette, 1);
 
-          // Crisp 2-bit directional arrows for Rune Cleaver (4-in-a-row)
           if (cell.special === 'line-h') {
             drawRect(ctx, px + 2, py + 9, 3, 2, palette, 3);
             drawRect(ctx, px + CELL_SIZE - 5, py + 9, 3, 2, palette, 3);
@@ -1535,9 +2191,8 @@ export class RelicKeeperCartridge implements Cartridge {
           }
         }
 
-        // Board Hazards Overlay
+        // Board Hazards Overlay: Stone, Curse, and Act II Spreading Blight!
         if (cell.hazard === 'stone') {
-          // Heavy cracked 2-bit stone lock encasing the tile
           drawBox(ctx, px + 1, py + 1, CELL_SIZE - 2, CELL_SIZE - 2, palette, 2, 3);
           drawRect(ctx, px + 3, py + 3, CELL_SIZE - 6, 2, palette, 1);
           drawRect(ctx, px + 3, py + CELL_SIZE - 5, CELL_SIZE - 6, 2, palette, 3);
@@ -1545,27 +2200,17 @@ export class RelicKeeperCartridge implements Cartridge {
           drawRect(ctx, px + 8, py + 8, 2, 5, palette, 3);
           drawRect(ctx, px + 10, py + 12, 4, 1, palette, 0);
         } else if (cell.hazard === 'curse') {
-          // Pulsing dark cursed corner badge with countdown turns
-          drawBox(
-            ctx,
-            px + 1,
-            py + 1,
-            CELL_SIZE - 2,
-            CELL_SIZE - 2,
-            palette,
-            pulseSlow ? 3 : 2,
-            3,
-          );
+          drawBox(ctx, px + 1, py + 1, CELL_SIZE - 2, CELL_SIZE - 2, palette, pulseSlow ? 3 : 2, 3);
           drawSprite(ctx, TILE_SPRITES[cell.kind], px + 4, py + 4, palette, 1);
           drawRect(ctx, px + CELL_SIZE - 7, py + 1, 6, 7, palette, 3);
-          drawMiniText(
-            ctx,
-            String(Math.max(1, cell.curseTurns)),
-            px + CELL_SIZE - 5,
-            py + 2,
-            palette,
-            0,
-          );
+          drawMiniText(ctx, String(Math.max(1, cell.curseTurns)), px + CELL_SIZE - 5, py + 2, palette, 0);
+        } else if (cell.hazard === 'blight') {
+          // Spreading Blight Corruption: crackling dark static frame + countdown badge
+          drawBox(ctx, px + 1, py + 1, CELL_SIZE - 2, CELL_SIZE - 2, palette, 3, pulseSlow ? 0 : 2);
+          drawSprite(ctx, TILE_SPRITES[cell.kind], px + 4, py + 4, palette, 1);
+          drawRect(ctx, px + 2, py + 2, 4, 2, palette, pulseSlow ? 0 : 3);
+          drawRect(ctx, px + CELL_SIZE - 7, py + 1, 6, 7, palette, 0);
+          drawMiniText(ctx, 'B', px + CELL_SIZE - 5, py + 2, palette, 3);
         }
       }
     }
@@ -1611,13 +2256,13 @@ export class RelicKeeperCartridge implements Cartridge {
     const sx = 132;
     const sw = 103;
 
-    // 1. Enemy Encounter Card with Explicit Intent & Turn Counter (y=18..88)
+    // 1. Enemy Encounter Card with Explicit Intent & Turn Counter
     const eShake = this.enemyShakeTimer > 0 ? (Math.floor(this.elapsed * 45) % 2 === 0 ? -2 : 2) : 0;
     drawBox(ctx, sx, 18, sw, 70, palette, 0, 3, 1);
     drawRect(ctx, sx + 1, 19, sw - 2, 10, palette, this.enemyIsBoss ? 3 : 2);
     drawMiniText(
       ctx,
-      (this.enemyIsBoss ? `*${this.enemyName}*` : this.enemyName).slice(0, 15),
+      (this.enemyIsBoss ? `*${this.enemyName}*` : this.enemyName).slice(0, 16),
       sx + sw / 2,
       22,
       palette,
@@ -1629,13 +2274,11 @@ export class RelicKeeperCartridge implements Cartridge {
     const idleBob = Math.round(Math.sin(this.elapsed * 4) * 1);
     drawSprite(ctx, mSprite, sx + 35 + eShake, 30 + idleBob, palette, 2);
 
-    // Enemy HP Bar
     const ePct = Math.max(0, Math.min(1, this.enemyHp / Math.max(1, this.enemyMaxHp)));
     drawMiniText(ctx, `HP ${this.enemyHp}/${this.enemyMaxHp}`, sx + 4, 64, palette, 3);
     drawBox(ctx, sx + 4, 71, sw - 8, 6, palette, 1, 3);
     drawRect(ctx, sx + 5, 72, Math.round((sw - 10) * ePct), 4, palette, 3);
 
-    // Explicit Enemy Intent & Turn Countdown Banner (pulses inverted when ATK IN 1!)
     const urgent = this.enemyTurnCountdown <= 1;
     const urgentInv = urgent && pulseSlow;
     drawRect(ctx, sx + 2, 79, sw - 4, 8, palette, urgentInv ? 3 : 1);
@@ -1649,13 +2292,12 @@ export class RelicKeeperCartridge implements Cartridge {
       'center',
     );
 
-    // 2. Player Tactical Lower Card (Jog Wheel cycles STATUS / INSPECT / SKILL:TONIC / SKILL:SHATTER) (y=91..156)
+    // 2. Player Tactical Lower Card (Jog Wheel cycles KEEPER / ENEMY INTEL / TONIC / PURGE)
     const stats = computePlayerStats(this.save);
     const pShake = this.playerShakeTimer > 0 ? (Math.floor(this.elapsed * 45) % 2 === 0 ? -2 : 2) : 0;
     const activeTab = TACTICAL_TABS[this.tacticalTabIndex];
     drawBox(ctx, sx + pShake, 91, sw, 65, palette, 0, 3, 1);
 
-    // Tiny tactical tab indicator pips at top-right of lower card
     drawRect(ctx, sx + 1 + pShake, 92, sw - 2, 9, palette, 2);
     const tabTitle =
       activeTab === 'status'
@@ -1739,7 +2381,7 @@ export class RelicKeeperCartridge implements Cartridge {
       );
     } else {
       drawMiniText(ctx, 'RUNIC SHATTER', sx + 4, 105, palette, 3);
-      drawMiniText(ctx, 'BREAKS STONE/CURSE', sx + 4, 115, palette, 2);
+      drawMiniText(ctx, 'PURGES BLIGHT/LOCK', sx + 4, 115, palette, 2);
       drawMiniText(ctx, 'COST: 2 SHARDS', sx + 4, 125, palette, 2);
       const canUse = this.save.shards >= 2;
       drawBox(ctx, sx + 4, 136, sw - 8, 14, palette, canUse ? 3 : 1, 3);
@@ -1754,35 +2396,31 @@ export class RelicKeeperCartridge implements Cartridge {
       );
     }
 
-    // --- Bottom Battle Log Bar (y=142..156) ---
+    // Bottom Battle Log Bar
     drawBox(ctx, 4, 142, 124, 14, palette, 3, 3);
     drawMiniText(ctx, this.battleLog.slice(0, 28), 66, 147, palette, 0, 'center');
 
-    // Cascade Combo Banner over board
     if (this.comboBannerText && this.comboBannerTimer > 0) {
       drawBox(ctx, 14, 22, 104, 13, palette, 3, 0);
       drawMiniText(ctx, this.comboBannerText, 66, 26, palette, 0, 'center');
     }
 
-    // Floating Pixel Numbers
     for (const pop of this.pops) {
       const pw = Math.max(26, pop.text.length * 4 + 8);
       drawBox(ctx, pop.x - pw / 2, pop.y - 2, pw, 9, palette, pop.inverted ? 3 : 0, pop.inverted ? 0 : 3);
       drawMiniText(ctx, pop.text, pop.x, pop.y, palette, pop.inverted ? 0 : 3, 'center');
     }
 
-    // Deadlock Auto-Shuffle Banner
     if (this.shuffleBannerTimer > 0) {
       drawBox(ctx, 12, 62, 108, 24, palette, 3, 0, 2);
       drawMiniText(ctx, 'NO MOVES // SHUFFLING', 66, 71, palette, 0, 'center');
     }
 
-    // Floor Clear / Boss Encounter / Rare Relic Drop Banner
     if (this.bannerTitle && this.bannerTimer > 0) {
-      drawBox(ctx, 14, 58, 106, 28, palette, 3, 0, 2);
-      drawText(ctx, this.bannerTitle.slice(0, 15), 67, 63, palette, 0, 1, 'center');
+      drawBox(ctx, 10, 58, 112, 28, palette, 3, 0, 2);
+      drawText(ctx, this.bannerTitle.slice(0, 17), 66, 63, palette, 0, 1, 'center');
       if (this.bannerSub) {
-        drawMiniText(ctx, this.bannerSub.slice(0, 22), 67, 75, palette, 1, 'center');
+        drawMiniText(ctx, this.bannerSub.slice(0, 24), 66, 75, palette, 1, 'center');
       }
     }
 
@@ -1859,7 +2497,7 @@ export class RelicKeeperCartridge implements Cartridge {
       );
       drawMiniText(
         ctx,
-        'L/R:TAB  U/D/JOG:ITEM  A:FORGE  B:BACK',
+        'L/R:TAB  U/D/JOG:ITEM  A:FORGE  B:MAP',
         SCREEN_WIDTH / 2,
         143,
         palette,

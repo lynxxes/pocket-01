@@ -14,6 +14,29 @@ export interface InputState {
   tap: { x: number; y: number } | null;
 }
 
+export type BgmTrackId =
+  | 'title'
+  | 'expedition'
+  | 'room'
+  | 'room-dark'
+  | 'credits'
+  | 'realm-1'
+  | 'realm-2'
+  | 'realm-3'
+  | 'realm-4'
+  | 'realm-5'
+  | 'realm-6'
+  | 'realm-7'
+  | 'realm-8'
+  | 'scene-happy'
+  | 'scene-surprise'
+  | 'scene-suspense'
+  | 'scene-sadness'
+  | 'scene-reveal'
+  | 'scene-true-ending';
+
+export type MusicIntensity = 'normal' | 'boss' | 'act2' | 'act2-boss';
+
 export interface AudioSynth {
   unlock: () => void;
   playButtonClick: (kind: 'action' | 'dpad' | 'pill' | 'sys') => void;
@@ -33,6 +56,7 @@ export interface AudioSynth {
     volume?: number,
     slideTo?: number,
   ) => void;
+  playSpeechBlip: (pitch?: number) => void;
   playMoveCursor: () => void;
   playSelect: () => void;
   playCancel: () => void;
@@ -45,7 +69,8 @@ export interface AudioSynth {
   playLevelUp: () => void;
   playVictory: () => void;
   playGameOver: () => void;
-  startBgm: (track: 'title' | 'expedition' | 'room') => void;
+  startBgm: (track: BgmTrackId, intensity?: MusicIntensity) => void;
+  setMusicIntensity: (intensity: MusicIntensity) => void;
   stopBgm: () => void;
   setSettings: (settings: AudioSettings) => void;
   getSettings: () => AudioSettings;
@@ -129,6 +154,7 @@ export interface UnifiedHardwareTheme {
 
 export interface AudioSettings {
   masterVolume: number; // 0 to 1
+  bgmVolume: number; // 0 to 1 (independent music gain; never mutes mechanical Foley)
   sfxEnabled: boolean;
   bgmEnabled: boolean;
   lcdHumEnabled: boolean;

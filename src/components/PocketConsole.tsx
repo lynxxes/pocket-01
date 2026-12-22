@@ -543,7 +543,10 @@ export const PocketConsole: React.FC<PocketConsoleProps> = ({
                       </span>
                       <button
                         type="button"
-                        onClick={onTogglePower}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          onTogglePower();
+                        }}
                         role="switch"
                         aria-checked={powerOn}
                         aria-label="Console Power Switch"
